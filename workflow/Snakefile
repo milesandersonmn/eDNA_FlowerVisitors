@@ -1,0 +1,21 @@
+# Entry point for the reanalysis pipeline.
+# Fans out over barcode x amplicon from the sample sheet.
+
+import pandas as pd
+
+configfile: "config/config.yaml"
+
+samples = pd.read_table(config["samples"], dtype=str).set_index("barcode", drop=False)
+BARCODES = samples["barcode"].tolist()
+AMPLICONS = list(config["amplicons"].keys())
+
+include: "rules/demux.smk"
+include: "rules/cluster.smk"
+include: "rules/polish.smk"
+include: "rules/chimera.smk"
+include: "rules/taxonomy.smk"
+
+rule all:
+    input:
+        # final tracked deliverable(s) — the per-sample taxon table(s)
+        "results/final/taxa_detected.tsv"

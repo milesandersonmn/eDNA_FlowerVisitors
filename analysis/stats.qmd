@@ -1,0 +1,9 @@
+---
+title: "eDNA vs conventional — reanalysis (Phase 5)"
+format: html
+---
+
+Consumes `results/final/taxa_detected.tsv`. Regenerate Venn overlaps,
+order-level dot plots, richness comparisons on the corrected lists; test the
+three thesis claims; reframe stats (rarefaction / iNEXT / Chao rather than
+underpowered GLM on n=2). Produce the old-vs-new delta table.

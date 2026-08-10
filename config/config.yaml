@@ -1,0 +1,40 @@
+# All tunables live here — nothing hardcoded in rules.
+# The pooled-vs-split question and the parameter sweep are config edits.
+
+samples: config/samples.tsv
+primers: config/primers.fasta
+reference_db: resources/reference_db/coi_16s.fasta   # built by a tracked script
+
+# --- clustering (per amplicon) ---
+# Cluster raw reads at MODERATE identity, polish, then re-cluster consensuses
+# at high identity. Word length must match identity (cd-hit: 5 @ 0.80, 8-9 @ 0.90-0.95).
+clustering:
+  identity: 0.93          # cd-hit -c on raw reads
+  word_length: 8          # cd-hit -w (decona), matched to identity above
+  recluster_identity: 0.99
+  min_cluster_size: null  # set from Phase-3 crosstalk/negative-control noise floor
+  subsample: 200          # cap reads/cluster for polishing cost (decona -R)
+
+# --- per-amplicon expected length windows (bp) ---
+# Keyed by primer_set values used in samples.tsv / primers.fasta.
+amplicons:
+  LCO_HCO:        {min: 650, max: 760}   # Folmer ~709
+  LCO_CFMRa:      {min: 190, max: 270}   # ~229
+  ZBJ_CFMRa:      {min: 180, max: 250}   # ~213
+  HymCOI_LepR1:   {min: 590, max: 690}   # ~634
+  ZBJ_mlCOIintR:  {min: 320, max: 400}   # ~353
+  LCO_mlCOIintR:  {min: 330, max: 410}   # ~369
+  LepiLuc:        {min: 310, max: 390}   # ~350
+  Ins_16S:        {min: 160, max: 220}   # ~191
+
+# --- taxonomy ---
+taxonomy:
+  genus_identity: 0.97
+  species_identity: 0.99
+  lca_margin: 0.005       # hits within this identity of the best form the LCA set
+
+# --- basecalling provenance (fill from Phase 1) ---
+basecalling:
+  model: "TODO"           # e.g. dorado sup v5.x.x
+  chemistry: "R10.4.1"
+  kit: "SQK-RBK114.96"

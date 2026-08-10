@@ -1,0 +1,26 @@
+# --- data & intermediates never live in git ---
+resources/reads/
+resources/reference_db/
+results/**
+!results/final/**
+!results/**/.gitkeep
+
+# --- large/binary sequence files ---
+*.fastq
+*.fastq.gz
+*.fq
+*.fq.gz
+*.pod5
+*.fast5
+*.bam
+*.sam
+*.bai
+
+# --- tool/run cruft ---
+.snakemake/
+__pycache__/
+*.pyc
+.Rhistory
+.RData
+.Rproj.user/
+.DS_Store

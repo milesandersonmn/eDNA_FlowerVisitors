@@ -1,0 +1,8 @@
+name: edna-reanalysis
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - snakemake-minimal >=8
+  - cutadapt =4.8
+  # per-rule tools are pinned in workflow/envs/*.yaml, not here

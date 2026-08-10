@@ -1,0 +1,12 @@
+# Phase 4 — mock-community parameter grid.
+# Score each combination on: species recovered (want 3/3), false positives,
+# reads retained. Pick the operating point at the knee; commit it into config.yaml.
+grid:
+  quality:          [8, 10, 12, 15]
+  identity:         [0.85, 0.90, 0.93, 0.95]
+  word_length:      [5, 6, 8]       # keep matched to identity
+  min_cluster_size: [5, 10, 25]
+mock_truth:
+  - Bombus lucorum
+  - Poecilobothrus nobilitatus
+  - Pieris rapae

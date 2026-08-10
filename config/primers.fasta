@@ -1,0 +1,7 @@
+; Placeholder — add the six primer pairs used for cutadapt demultiplexing.
+; Bin reads on the PAIR (both ends), not a single primer: several pairs
+; share a forward or reverse primer (e.g. LCO with HCO / CFMRa / mlCOIintR).
+>LCO_1490
+GGTCAACAAATCATAAAGATATTGG
+>HCO_2198
+TGATTTTTTGGTCACCCTGAAGTTTA
