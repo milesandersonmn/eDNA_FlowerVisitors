@@ -103,11 +103,36 @@ CFMRa/mlCOIintR primers catch the extending strand around 150-350bp)
 and the full ~730-750bp Folmer product -- exactly the intermediate zone
 incomplete extension of a long amplicon would be expected to produce.
 
-Not fully closed out: haven't confirmed the *reverse*-primer-side is
-genuinely absent (vs. present but too degraded/short to detect), and
-haven't checked whether the recovered fraction (49%) accounts for the
-whole peak or whether a residual unexplained portion remains. Worth
-revisiting if it matters for interpreting `LCO_HCO`'s yield specifically.
+Not fully closed out: haven't checked whether the recovered fraction
+(49%) accounts for the whole peak or whether a residual unexplained
+portion remains. Worth revisiting if it matters for interpreting
+`LCO_HCO`'s yield specifically.
+
+**Checked the reverse-primer side directly, rather than assuming
+absence.** Searched the same 390-470bp reads for reverse primers,
+distinguishing real 3'-terminal matches from scattered noise by how many
+bases trail after the match (near 0 = genuinely terminal; large =
+scattered elsewhere in the read, i.e. spurious):
+
+| reverse primer | mean trailing bases | verdict |
+|---|---:|---|
+| mlCOIintR | 321 | scattered/spurious (heavily degenerate primer, expected) |
+| CO1CFMRa | 201 | mostly scattered |
+| LepR1 | 103 (median 0) | mixed |
+| HCO2198 | 6 (median 0) | genuinely 3'-terminal |
+
+`HCO2198` is real in most of its 8,567 matches. Checked whether it
+co-occurs with a real `LCO1490` start in the *same* reads: 1,480 reads
+have both. But those reads are only 390-470bp -- much shorter than the
+true `LCO1490`-to-`HCO2198` span (~730-750bp) -- so this isn't complete
+Folmer product our demux missed (the spacing is wrong for that). More
+likely explanation: PCR chimeras, joining an `LCO1490`-primed start from
+one template onto an `HCO2198`-like end at the wrong distance -- an
+expected artifact of 45-cycle multiplex PCR that this project already
+plans to filter (chimera removal, Phase 2.3), not a demux detection
+gap. Doesn't change the main conclusion: the bulk of the peak (~9,481
+of the LCO1490-positive reads, those with *no* real HCO2198-terminal
+match) remains best explained by genuine incomplete extension.
 
 ## Primer competition (LCO_HCO suppression)
 
