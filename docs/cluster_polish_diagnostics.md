@@ -33,6 +33,28 @@ partition has real imprecision at cluster boundaries, which any
 downstream step that batches multiple clusters together has to account
 for or risk quietly acting on it.
 
+**What our per-cluster real-alignment check does and doesn't fix.** It's
+tempting to describe this project as "not trusting cd-hit the way decona
+does," but that overstates it -- worth being precise. cd-hit's
+*partition* (which cluster a read nominally belongs to) is trusted
+completely, unchanged, throughout this pipeline. What we added (the
+"demoted" logic in `polish_clusters.py`) is a narrower, local check:
+does a cluster's own assigned reads *at all* align, by real minimap2
+alignment, to the representative cd-hit put them with -- checked in
+total isolation from every other cluster, never in competition. That
+catches cd-hit *overstating* a cluster's real support (a nominal 3-read
+cluster where only 1 read actually aligns). It does **not** verify that
+cd-hit's assignment was the *best* available one -- doing that would
+require letting a read's alignment score against *other* clusters'
+representatives influence anything, which is exactly the competitive,
+multi-target alignment already shown to be unsafe (see above: 60% of
+one cluster's reads aligned *better* elsewhere, and nothing in this
+pipeline acts on that). So: full trust in cd-hit's partition, a local
+floor on minimum real support, no check on global optimality. That's a
+real but narrower guarantee than "we don't trust cd-hit's clustering,"
+and decona has neither piece -- it trusts both the partition and the
+reported cluster size at face value.
+
 ## Batched polishing: correctness fix required, not optional
 
 Polishing thousands of clusters per bin with `medaka_consensus` run
@@ -84,15 +106,34 @@ medaka_consensus -i "${fa}" -d "polished_${fa}sta" -o "consensus_medaka_${fa}" -
 
 This means decona can never have the cross-cluster contamination problem
 above — full per-cluster isolation is maximally safe by construction.
-What it doesn't solve is scale: calling the full `medaka_consensus`
-wrapper once per cluster, with no visible minimum-cluster-size gate, is
-exactly the scalability wall this project's batched design avoids. This
-plausibly explains a concrete detail in the source manuscript (Becker
-2025): *"Re-clustering (r) and Medaka (M) were disabled, as they had no
-effect on the output"* — decona's own architecture would make enabling
-medaka on a mixed-metabarcoding dataset with tens of thousands of small
-clusters impractically slow. Not confirmed as their literal reasoning,
-but consistent with decona's confirmed source behavior.
+
+**Correction to an earlier draft of this note:** decona *does* have a
+minimum-cluster-size gate (`-n`/`CLUSTERSIZE`, default 100 reads) applied
+*before* the racon/medaka loop, via cd-hit's own `make_multi_seq.pl`
+helper, which only writes out per-cluster files for clusters meeting
+that minimum. So decona's per-cluster loop only ever runs on large
+clusters by default, not on the full tens-of-thousands-of-clusters
+population this project's bins produce -- the scalability story is
+weaker than first claimed, once actually checked against source. The
+source manuscript's methods don't mention overriding `-n` from its
+default, so this gate was very likely active during the original runs
+too.
+
+That changes the likely explanation for the manuscript's own note
+(Becker 2025): *"Re-clustering (r) and Medaka (M) were disabled, as they
+had no effect on the output."* Two more-plausible explanations than pure
+scale, neither confirmed: (a) with clusters already capped at 100 reads
+via subsampling (`-R`) before racon builds a consensus, racon's own
+majority-vote polish may already be near-ceiling accuracy for amplicons
+this short (150-700bp, much shorter than decona/medaka's typical
+genome-assembly use case), leaving medaka's additional neural-net
+correction with little room to improve further; (b) even limited to
+>=100-read clusters, the *count* of such clusters across many
+barcodes x amplicons in a 69-plex run could still add up to enough
+separate `medaka_consensus` calls (each with real fixed overhead) to
+be impractically slow for their timeline. Not resolved without asking
+the original authors or running decona ourselves (see below) -- don't
+over-claim either explanation.
 
 **Framing for the framework/publication:** this project follows decona's
 algorithmic philosophy (moderate-identity cluster -> polish -> tight
@@ -101,6 +142,39 @@ because decona's literal implementation doesn't scale to the cluster
 counts this kind of mixed-sample metabarcoding data produces. That's a
 defensible, citable methodological choice now that it's checked against
 source rather than assumed.
+
+## Why not just use decona directly, given the CLUSTERSIZE default?
+
+Worth asking directly: since `CLUSTERSIZE` already limits decona's
+racon/medaka loop to large clusters, doesn't that solve the scalability
+problem without needing a custom implementation? No -- it trades the
+scalability problem for a worse correctness one, specific to this
+project's stated design.
+
+`make_multi_seq.pl` doesn't defer or flag clusters below `CLUSTERSIZE`,
+it never writes them out at all -- they never reach consensus, BLAST, or
+any output. At the default (100 reads), given this project's real
+cluster-size distributions (e.g. `ZBJ_CFMRa`: only 1,692 of 51,373
+clusters even reach 20 reads), that default would silently discard the
+overwhelming majority of clusters -- not just singleton noise, but
+plenty of real, moderate-abundance taxon detections. That's exactly the
+premature, unjustified filtering `config["clustering"]["min_cluster_size"]`
+is deliberately left `null` to avoid -- this project defers that call to
+Phase 3's negative-control-derived noise floor rather than picking an
+arbitrary number now. Using decona's default would mean adopting an
+arbitrary, empirically unjustified cluster-size floor as a side effect
+of tool choice, not a deliberate calibrated decision.
+
+And lowering `-n` to avoid that (e.g. to match this project's own
+`polish.min_reads: 3`) reopens the exact scalability wall that made
+`CLUSTERSIZE=100` necessary in the first place -- decona's per-cluster
+`medaka_consensus` loop was never designed to run tens of thousands of
+times per bin. decona's architecture forces a binary choice between
+*fast-but-silently-drops-most-real-data* and
+*inclusive-but-impractically-slow*; this project's batched, per-cluster-
+isolated design was built specifically to avoid having to make that
+trade -- keep every cluster (down to singletons), defer the real-vs-
+noise decision, and still finish in tractable time.
 
 ## Basecall model: resolved fast vs. SUP disagreement, added a standing check
 
