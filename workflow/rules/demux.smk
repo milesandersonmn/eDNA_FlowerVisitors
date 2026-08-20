@@ -67,6 +67,7 @@ rule demux_by_primer:
     """Split one barcode's reads into per-amplicon bins by primer pair."""
     input:
         reads="resources/reads/{barcode}.fastq.gz",
+        primers=config["primers"],
     output:
         # {{name}} is expanded by cutadapt at runtime, not by Snakemake.
         # 'unknown' catches reads matching no pair (kept for QC, then dropped
