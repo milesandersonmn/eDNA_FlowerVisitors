@@ -36,6 +36,23 @@ amplicons:
   LepiLuc:        {min: 272, max: 352}   # ~350 - 38bp primers
   Ins_16S:        {min: 120, max: 180}   # ~191 - 40bp primers
 
+# --- polishing (racon -> medaka, per cluster) ---
+# min_reads: clusters below this pass through as their unpolished cd-hit
+# representative sequence (tagged as such), rather than being run through
+# racon/medaka. This is a compute-tractability floor, distinct from
+# clustering.min_cluster_size (the Phase-3 real-vs-noise floor) -- a 2-read
+# cluster has essentially no multi-read voting power for racon/medaka to use
+# anyway, so polishing it is wasted work, not wasted signal.
+# use_gpu: keep false for dev (this workstation has a GPU but it isn't to be
+# used for this project); set true on BLACKBOX once this workflow is
+# validated CPU-only -- BLACKBOX has a GPU worth using for medaka there.
+# medaka_model: TODO, depends on resolving basecalling.model below (SUP vs
+# fast is still unconfirmed for barcode_71 -- see docs/demux_diagnostics.md).
+polish:
+  min_reads: 3
+  use_gpu: false
+  medaka_model: "TODO"    # e.g. r1041_e82_400bps_sup_v4.3.0, once confirmed
+
 # --- taxonomy ---
 taxonomy:
   genus_identity: 0.97
