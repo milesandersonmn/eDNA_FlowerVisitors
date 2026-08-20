@@ -37,4 +37,4 @@ taxonomy:
 basecalling:
   model: "TODO"           # e.g. dorado sup v5.x.x
   chemistry: "R10.4.1"
-  kit: "SQK-RBK114.96"
+  kit: "SQK-NBD114-96"

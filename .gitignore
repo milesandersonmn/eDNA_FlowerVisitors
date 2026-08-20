@@ -16,6 +16,9 @@ results/**
 *.sam
 *.bai
 
+# --- local AI assistant context (not for commit) ---
+CLAUDE.md
+
 # --- tool/run cruft ---
 .snakemake/
 __pycache__/

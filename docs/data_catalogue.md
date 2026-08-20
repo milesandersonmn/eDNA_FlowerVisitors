@@ -12,5 +12,5 @@ Raw data is archived on LRZ, not in this repo. Record here:
 Basecalling provenance (also mirrored in config.yaml):
 - model / version: TODO
 - chemistry: R10.4.1
-- kit: SQK-RBK114.96
+- kit: SQK-NBD114-96
 - "passed" quality filter applied by LMU: TODO

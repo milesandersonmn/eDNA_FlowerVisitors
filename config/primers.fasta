@@ -1,7 +1,30 @@
-; Placeholder — add the six primer pairs used for cutadapt demultiplexing.
+; Six primer pairs used for cutadapt demultiplexing (COI + 16S).
 ; Bin reads on the PAIR (both ends), not a single primer: several pairs
-; share a forward or reverse primer (e.g. LCO with HCO / CFMRa / mlCOIintR).
->LCO_1490
+; share a forward or reverse primer:
+;   LCO1490    -> paired with HCO2198, CO1CFMRa, and mlCOIintR
+;   CO1CFMRa   -> shared across LCO_CFMRa and ZBJ_CFMRa
+;   mlCOIintR  -> shared across ZBJ_mlCOIintR and LCO_mlCOIintR
+; Header names are used verbatim as dict keys in workflow/rules/demux.smk's
+; AMPLICON_PAIRS — do not rename without updating both.
+>LCO1490
 GGTCAACAAATCATAAAGATATTGG
->HCO_2198
+>HCO2198
 TGATTTTTTGGTCACCCTGAAGTTTA
+>HymCOIF
+TAAGAATAATTATTCGWATAGAATTAAG
+>LepR1
+TAAACTTCTGGATGTCCAAAAA
+>ZBJArtF1c
+AGATATTGGAACWTTATATTTTATTTTTGG
+>mlCOIintR
+GRGGRTAWACWGTTCAWCCWGTNCCR
+>CO1CFMRa
+GGWACTAATCAATTTCCAAATCC
+>LepiLucF
+GGAATTTGAGCAGGAATAG
+>LepiLucR
+CCTCTATGGGCAATATTAG
+>InsF
+RGACGAGAAGACCCTATARA
+>InsR
+ACGCTGTTATCCCTAARGTA
