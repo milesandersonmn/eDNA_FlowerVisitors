@@ -51,7 +51,16 @@ amplicons:
 polish:
   min_reads: 3
   use_gpu: false
-  medaka_model: "TODO"    # e.g. r1041_e82_400bps_sup_v4.3.0, once confirmed
+  # r1041_e82_400bps_fast_g632: best available match for the *fast* model.
+  # basecall_model_version_id in barcode_71's own read headers says
+  # dna_r10.4.1_e8.2_400bps_fast@v5.0.0 -- trusting that machine-recorded,
+  # per-read provenance over LMU's verbal claim of SUP (see
+  # basecalling.model below and the check_basecall_model rule, which
+  # verifies this against each barcode's actual reads before polishing).
+  # medaka has no versioned (v4.x/v5.x) "fast" model at all, only the
+  # older unversioned g615/g632 tags -- g632 is the more current of the
+  # two, but this is an approximation, not an exact match.
+  medaka_model: "r1041_e82_400bps_fast_g632"
 
 # --- taxonomy ---
 taxonomy:
@@ -61,6 +70,11 @@ taxonomy:
 
 # --- basecalling provenance (fill from Phase 1) ---
 basecalling:
-  model: "TODO"           # e.g. dorado sup v5.x.x
+  # From barcode_71's own read headers (basecall_model_version_id), not LMU's
+  # verbal claim of SUP -- see docs/demux_diagnostics.md and the
+  # check_basecall_model rule, which verifies this against each barcode's
+  # actual reads before polishing runs (LMU could be right for OTHER
+  # barcodes; this is checked per-barcode, not assumed globally).
+  model: "dna_r10.4.1_e8.2_400bps_fast@v5.0.0"
   chemistry: "R10.4.1"
   kit: "SQK-NBD114-96"

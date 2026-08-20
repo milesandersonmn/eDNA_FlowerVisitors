@@ -63,11 +63,34 @@ def _linked_adapters():
     return " ".join(args)
 
 
+rule check_basecall_model:
+    """Verify a barcode's actual basecall model matches config["basecalling"]["model"].
+    Gates the whole per-barcode pipeline as early as possible -- barcode_71's
+    own reads disagreed with LMU's verbal SUP claim (see
+    docs/demux_diagnostics.md); other barcodes could plausibly have been
+    basecalled differently. Fails loudly on mismatch rather than silently
+    assuming the config default holds for every barcode."""
+    input:
+        "resources/reads/{barcode}.fastq.gz",
+    output:
+        "results/logs/basecall_check/{barcode}.ok",
+    params:
+        expected=config["basecalling"]["model"],
+    shell:
+        r"""
+        python workflow/scripts/check_basecall_model.py \
+            --fastq {input} \
+            --expected-model "{params.expected}" \
+            --out {output}
+        """
+
+
 rule demux_by_primer:
     """Split one barcode's reads into per-amplicon bins by primer pair."""
     input:
         reads="resources/reads/{barcode}.fastq.gz",
         primers=config["primers"],
+        basecall_check="results/logs/basecall_check/{barcode}.ok",
     output:
         # {{name}} is expanded by cutadapt at runtime, not by Snakemake.
         # 'unknown' catches reads matching no pair (kept for QC, then dropped
