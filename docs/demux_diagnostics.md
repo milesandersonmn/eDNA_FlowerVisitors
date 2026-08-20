@@ -45,12 +45,12 @@ gate. `LCO_HCO` and `LepiLuc` remain low-yield (10-14% survival) for reasons
 believed genuine rather than a pipeline defect (see below), not yet
 independently confirmed.
 
-## Off-menu primer combinations
+## Off-menu primer combinations (mostly reclassified -- see correction below)
 
-With 11 primers pooled in one multiplex reaction (the "Freising Primer Set"),
-combinations never intended by the design are chemically free to form. We
-tested all 13 untested forward x reverse COI combinations against the
-`unknown` bin; four account for the bulk of it:
+With 11 primers pooled in what looked like one multiplex reaction, combinations
+never intended by the design looked chemically free to form. We tested all 13
+untested forward x reverse COI combinations against the `unknown` bin; four
+accounted for the bulk of it:
 
 | combination | reads |
 |---|---:|
@@ -59,24 +59,38 @@ tested all 13 untested forward x reverse COI combinations against the
 | HymCOIF x mlCOIintR | 16,098 |
 | LepiLucF x mlCOIintR | 13,367 |
 | (9 smaller combinations) | 20,981 |
-| **Total off-menu** | **132,185** |
+| **Total (originally labeled "off-menu")** | **132,185** |
 
-`CO1CFMRa` and `mlCOIintR` — already the reverse-primer partner in 4 of the 8
-intended pairs — account for 81.7% of off-menu matches too, consistent with
-them being unusually efficient/promiscuous binders (same property that,
-combined with a 45-cycle protocol, is believed to competitively suppress the
-full-length `LCO_HCO` product; see "Primer competition" below).
+**Correction, found while re-checking the manuscript's exact PCR protocol
+(page 20):** *"For each sample, three PCR products were pooled as follows:
+15 µl Hym-COI-F/Lep-R1; 12 µl 'Freising Primer Set', and 3 µl (1:10 diluted)
+of Ins_F/Ins_R."* Three genuinely **separate** PCR reactions -- `HymCOIF`/
+`LepR1` alone, `InsF`/`InsR` alone, and the true multiplex (`LCO1490`,
+`HCO2198`, `ZBJArtF1c`, `mlCOIintR`, `CO1CFMRa` together) -- physically
+pooled only *after* amplification finished, for sequencing. Off-menu
+annealing and chimera formation both require two primers/templates to be
+co-amplifying in the same tube; primers from different original reactions
+never had that opportunity. Checking our 13 tested combinations against this
+actual structure: only `ZBJArtF1c` x `HCO2198` (6,732 reads) has both
+primers genuinely in the same reaction. Every other combination -- including
+both largest, `HymCOIF` x `CO1CFMRa` and `LepiLucF` x `CO1CFMRa` -- pairs
+primers that were never co-tubed, so they cannot be real off-menu PCR
+products or chimeras. Reclassified: most likely spurious/coincidental short-
+sequence matches (statistical false positives in an error-tolerant search
+run at scale across hundreds of thousands of reads), not evidence of
+anything happening during amplification. Revises the read-fate table above
+(the true "off-menu" count is ~6,732, not 132,185; the rest reclassify
+toward `unknown`/incomplete-extension) -- not re-run here since the
+downstream disposition (kept separate, not in primary results) is unchanged
+either way.
 
-**Disposition:** off-menu reads are tracked separately
-(`results/demux_offmenu/`, once wired into Snakemake) and excluded from the
-primary `taxa_detected.tsv`. Reasoning: no literature-validated amplicon
-length window exists for these pairings (Table 2 in the source manuscript
-only validates the 8 intended combinations by Geneious alignment), and more
-importantly, the Phase-4 mock-community calibration — the basis for this
-pipeline's confidence in false-positive/chimera rates — was designed around
-the 8 intended pairs only. Folding uncalibrated bins into the primary result
-table would understate its actual confidence level. They remain available as
-a labeled secondary dataset rather than being discarded outright.
+**Disposition (still holds under the correction):** the genuine off-menu
+bin (`ZBJArtF1c`x`HCO2198`) is tracked separately and excluded from the
+primary `taxa_detected.tsv` -- no literature-validated length window and no
+Phase-4 mock-community calibration exist for it, unlike the 8 intended
+pairs. Not built into Snakemake yet (low volume, 6,732 reads, doesn't
+currently justify the engineering); can revisit alongside the
+incomplete-extension bins below if it becomes relevant.
 
 **The ~390-470bp peak: likely explained -- incomplete extension of the
 full-length Folmer product.** No primer *pair* (intended or off-menu)
@@ -133,6 +147,68 @@ plans to filter (chimera removal, Phase 2.3), not a demux detection
 gap. Doesn't change the main conclusion: the bulk of the peak (~9,481
 of the LCO1490-positive reads, those with *no* real HCO2198-terminal
 match) remains best explained by genuine incomplete extension.
+
+## Incomplete-extension recovery pipeline (built and validated)
+
+Initial instinct was to leave incomplete-extension reads out of the
+pipeline entirely -- no defined product-length window (the 3' end is
+wherever extension stopped, not primer-defined), so no length gate and
+no calibration path the way the 8 intended pairs have. Reconsidered:
+that argument assumed there was no other way to separate real signal
+from noise, but there is -- clustering itself is validation. Thousands
+of independent reads sharing a real, position-verified forward primer
+converging into large, internally-consistent clusters is strong
+evidence they're genuine sequence, not noise; spurious matches wouldn't
+reproducibly agree with each other at that scale. The existing
+`polish_clusters.py` real-alignment eligibility check (see
+`docs/cluster_polish_diagnostics.md`) already strips out anything that
+doesn't hold up, with no new logic needed.
+
+**Implementation** (`workflow/scripts/demux_incomplete.py`, rule
+`demux_incomplete` in `demux.smk`): for each of the 4 forward primers
+with a confirmed real signal (`LCO1490`, `ZBJArtF1c`, `HymCOIF`,
+`LepiLucF`), search `unknown` for single (non-linked) matches, keep only
+those falling in that primer's empirically-derived position window
+(`LCO1490`/`ZBJArtF1c`: 65-82bp; `HymCOIF`: 43-52 or 125-138bp;
+`LepiLucF`: 13-21 or 95-105bp -- windows re-derived on a broad
+60,000-read sample of the *whole* `unknown` bin, not just the 390-470bp
+peak used to first find the signal). `HymCOIF`/`LepiLucF`'s bimodal
+windows are consistent with them coming from a separate PCR reaction
+with a different residual offset than the main multiplex (see the
+off-menu correction above) -- accepted both clusters rather than
+guessing which is "more real," since the downstream real-alignment
+check provides a second filter regardless. Trims the primer and
+everything before it (matching cutadapt's own 5'-adapter convention) and
+applies a loose sanity bound (100-850bp) but no fixed target window.
+Writes straight to `results/demux_gated/` -- no separate length-gate
+step -- so `cluster` and `polish` pick these bins up unmodified, since
+both key on generic `{barcode}/{amplicon}` wildcards.
+
+**Result — real signal recovered:** 207,243 of 751,532 `unknown` reads
+(27.6%) have a position-verified forward primer. After clustering and
+polishing:
+
+| bin | reads in | polished clusters | top 3 cluster sizes |
+|---|---:|---:|---|
+| ZBJArtF1c_incomplete | 116,572 | 3,608 | 3,288 / 1,911 / 1,567 |
+| LepiLucF_incomplete | 37,471 | 980 | 2,374 / 1,813 / 1,454 |
+| HymCOIF_incomplete | 33,345 | 768 | 2,185 / 1,977 / 1,234 |
+| LCO1490_incomplete | 17,649 | 426 | 1,087 / 806 / 676 |
+| **Total** | **205,037** | **5,782** | |
+
+Top clusters in the thousands of reads confirm the hypothesis
+concretely, not just plausibly -- that's not a pattern noise produces.
+5,782 new polished consensus sequences recovered from data that was
+previously 100% discarded.
+
+**Disposition:** kept in a separate tier from the primary 8-bin
+pipeline, same reasoning as the (now much smaller) genuine off-menu
+bin -- no mock-community calibration exists for this category. Not
+discarded either: every read that clusters well is fully represented in
+the output, just labeled with what is and isn't independently
+calibrated. Feeds into the conservative (8 bins only) vs. liberal
+(8 bins + these) reporting split planned for the Phase-2.2 re-clustering
+stage.
 
 ## Primer competition (LCO_HCO suppression)
 

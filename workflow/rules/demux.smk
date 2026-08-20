@@ -155,3 +155,40 @@ rule length_gate:
 # Check: 'unknown' fraction is low; each bin's mean length ~ its target
 # amplicon size; no bin is unexpectedly empty. If 'unknown' is high, relax
 # --error; if bins bleed into each other, tighten it or the length windows.
+
+
+INCOMPLETE_PRIMERS = ["LCO1490", "ZBJArtF1c", "HymCOIF", "LepiLucF"]
+
+
+rule demux_incomplete:
+    """Recover incomplete-extension reads from 'unknown' -- reads with a
+    real, position-verified forward primer but no valid reverse-primer
+    pair. Secondary/exploratory tier: no defined product-length window
+    (the 3' end is wherever extension stopped, not primer-defined) and no
+    mock-community calibration for this category, unlike the 8 intended
+    bins. Writes straight to demux_gated/ (no separate length_gate step --
+    the script applies its own loose sanity bounds); cluster/polish pick
+    these up unmodified since both key on generic {barcode}/{amplicon}
+    wildcards. See workflow/scripts/demux_incomplete.py and
+    docs/demux_diagnostics.md for the position-window derivation."""
+    input:
+        "results/demux/{barcode}/unknown.fastq.gz",
+    output:
+        expand("results/demux_gated/{{barcode}}/{primer}_incomplete.fastq.gz",
+               primer=INCOMPLETE_PRIMERS),
+    params:
+        outdir=lambda wc: f"results/demux_gated/{wc.barcode}",
+    log:
+        "results/logs/demux_incomplete/{barcode}.log",
+    conda:
+        "../envs/cutadapt.yaml"
+    threads: 4
+    shell:
+        r"""
+        python workflow/scripts/demux_incomplete.py \
+            --unknown-fastq {input} \
+            --outdir {params.outdir} \
+            --tmpdir results/.incomplete_tmp \
+            --threads {threads} \
+            > {log} 2>&1
+        """
