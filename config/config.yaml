@@ -17,15 +17,24 @@ clustering:
 
 # --- per-amplicon expected length windows (bp) ---
 # Keyed by primer_set values used in samples.tsv / primers.fasta.
+# Windows are for the INSERT only (primers trimmed off by the demux rule,
+# cutadapt's default --action=trim) — each window is the full PCR-product
+# size quoted in the primer literature, minus that pair's combined primer
+# length. Confirmed against real barcode_71 read-length spikes (see demux
+# prototype notes): e.g. ZBJ_CFMRa peaked at 150-199bp pre-adjustment
+# window (180-250) missed it entirely; adjusted window (127-197) catches it.
 amplicons:
-  LCO_HCO:        {min: 650, max: 760}   # Folmer ~709
-  LCO_CFMRa:      {min: 190, max: 270}   # ~229
-  ZBJ_CFMRa:      {min: 180, max: 250}   # ~213
-  HymCOI_LepR1:   {min: 590, max: 690}   # ~634
-  ZBJ_mlCOIintR:  {min: 320, max: 400}   # ~353
-  LCO_mlCOIintR:  {min: 330, max: 410}   # ~369
-  LepiLuc:        {min: 310, max: 390}   # ~350
-  Ins_16S:        {min: 160, max: 220}   # ~191
+  LCO_HCO:        {min: 680, max: 800}   # empirical: barcode_71 full-run peak
+                                          # at 730-750bp, well above the naive
+                                          # 709-51bp estimate (see demux
+                                          # prototype notes) -- trust the data
+  LCO_CFMRa:      {min: 142, max: 222}   # ~229 - 48bp primers
+  ZBJ_CFMRa:      {min: 127, max: 197}   # ~213 - 53bp primers
+  HymCOI_LepR1:   {min: 540, max: 640}   # ~634 - 50bp primers
+  ZBJ_mlCOIintR:  {min: 264, max: 344}   # ~353 - 56bp primers
+  LCO_mlCOIintR:  {min: 279, max: 359}   # ~369 - 51bp primers
+  LepiLuc:        {min: 272, max: 352}   # ~350 - 38bp primers
+  Ins_16S:        {min: 120, max: 180}   # ~191 - 40bp primers
 
 # --- taxonomy ---
 taxonomy:
