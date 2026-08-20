@@ -140,6 +140,20 @@ modest rate" is the accurate claim, not "decona has a major short-
 amplicon alignment problem." Worth stating plainly at that scale, not
 inflated.
 
+**Is a different aligner (not just tuned minimap2) worth it?** Checked
+directly rather than assumed: pushed the same test to 15,000 reads (3x
+the sample above) and `-k8 -w1` recovered 100% -- zero reads left
+unmapped to even compare against `edlib` (a full edit-distance aligner
+with no seeding step, so it can't have this failure mode at all). No
+demonstrated remaining gap for a non-seed-based aligner to close, so not
+worth the added dependency and departure from the field-standard tool,
+at least for this bin (`LCO_CFMRa`, ~150-220bp). Not checked yet: the
+longer bins (`LCO_HCO` ~700-800bp, `HymCOI_LepR1` ~540-640bp), though
+longer sequences give minimap2 more seed opportunities by default and
+so are less likely to need this at all. Revisit only if a concrete case
+of `-k8 -w1` still failing turns up somewhere -- not worth preemptively
+engineering around an unconfirmed problem.
+
 ## Is this a fix to decona, the tool this design is modeled on?
 
 No — checked directly against decona's source
