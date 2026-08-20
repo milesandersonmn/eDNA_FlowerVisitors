@@ -71,7 +71,8 @@ rule check_basecall_model:
     basecalled differently. Fails loudly on mismatch rather than silently
     assuming the config default holds for every barcode."""
     input:
-        "resources/reads/{barcode}.fastq.gz",
+        reads="resources/reads/{barcode}.fastq.gz",
+        script="workflow/scripts/check_basecall_model.py",
     output:
         "results/logs/basecall_check/{barcode}.ok",
     params:
@@ -79,7 +80,7 @@ rule check_basecall_model:
     shell:
         r"""
         python workflow/scripts/check_basecall_model.py \
-            --fastq {input} \
+            --fastq {input.reads} \
             --expected-model "{params.expected}" \
             --out {output}
         """

@@ -82,7 +82,16 @@ def per_cluster_align(cluster_ids, draft_seqs, reads_by_cluster, workdir, tag):
                 for h, s, p, q in reads_by_cluster[cid]:
                     f.write(h + s + p + q)
         sam_out = workdir / f"c{cid}_{tag}.sam"
-        run(["minimap2", "-ax", "map-ont", "--secondary=no", str(draft_fa), str(reads_fq)],
+        # -k8 -w1: default map-ont seeding (k=15) is under-sensitive for
+        # amplicons this short (~150-800bp) -- confirmed directly on real
+        # reads cd-hit clustered together that minimap2 defaults reported
+        # as fully unmapped (see docs/cluster_polish_diagnostics.md).
+        # Safe to tighten here specifically: each call has exactly one
+        # candidate target (this cluster's own representative), so more
+        # sensitive seeding can only recover alignments defaults missed,
+        # never introduce a spurious cross-target match.
+        run(["minimap2", "-ax", "map-ont", "-k8", "-w1", "--secondary=no",
+             str(draft_fa), str(reads_fq)],
             stdout=open(sam_out, "w"), stderr=subprocess.DEVNULL)
         for line in open(sam_out):
             if line.startswith("@SQ"):

@@ -22,6 +22,7 @@ rule polish:
         clstr="results/clusters/{barcode}/{amplicon}/clustered.fasta.clstr",
         rep_fasta="results/clusters/{barcode}/{amplicon}/clustered.fasta",
         gated_fastq="results/demux_gated/{barcode}/{amplicon}.fastq.gz",
+        script="workflow/scripts/polish_clusters.py",
     output:
         "results/consensus/{barcode}/{amplicon}.fasta",
     params:

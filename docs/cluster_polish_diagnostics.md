@@ -92,6 +92,24 @@ Two additional real failure modes found and fixed via full-scale testing
   detects this and falls back to the pre-racon draft for that one
   cluster instead of losing it or crashing the whole bin's run.
 
+**Concretely, why cd-hit and minimap2 disagree on that single-real-read
+cluster (462, `LCO_CFMRa`):** cd-hit accepted 2 of its 3 assigned reads
+at >=93% identity to the representative; minimap2's default seeding
+(`map-ont`, k=15) reported both as fully unmapped. Testing the exact
+sequences directly: with more sensitive seeding (`-k8 -w1`) both *do*
+align, but at only ~90.1% and ~90.2% identity (`de:f:0.0968` /
+`de:f:0.0988`, minimap2's per-base divergence) -- clearly below cd-hit's
+93%. Two separable effects, both real: minimap2's default seeding is
+under-sensitive for amplicons this short (150-220bp; most of this
+project's amplicons are in that range) and independently, cd-hit's fast
+banded-alignment identity score measurably overestimates identity for
+indel-heavy Nanopore reads relative to a full alignment. Both push the
+same direction -- cd-hit's speed-oriented shortcuts are systematically
+more permissive than a careful alignment here -- which is exactly the
+gap the real-alignment eligibility check exists to catch, now with a
+concrete numeric example rather than just an aggregate disagreement
+rate.
+
 ## Is this a fix to decona, the tool this design is modeled on?
 
 No — checked directly against decona's source
