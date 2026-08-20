@@ -104,11 +104,41 @@ under-sensitive for amplicons this short (150-220bp; most of this
 project's amplicons are in that range) and independently, cd-hit's fast
 banded-alignment identity score measurably overestimates identity for
 indel-heavy Nanopore reads relative to a full alignment. Both push the
-same direction -- cd-hit's speed-oriented shortcuts are systematically
-more permissive than a careful alignment here -- which is exactly the
-gap the real-alignment eligibility check exists to catch, now with a
-concrete numeric example rather than just an aggregate disagreement
-rate.
+same direction -- cd-hit's speed-oriented shortcuts are more permissive
+than a careful alignment here -- which is exactly the gap the
+real-alignment eligibility check exists to catch.
+
+**How common this actually is, measured properly (not assumed from one
+example).** An initial small test (74 reads, sampled evenly across
+*cluster indices*) found zero difference between default and sensitive
+seeding and looked like it disproved any real effect -- but that sample
+was badly biased: sampling evenly across cluster indices massively
+oversamples the long tail of trivial 1-2-read clusters and barely
+touches the few large ones, since cluster-size distributions here are
+extremely right-skewed. Redone properly with a uniform random sample of
+5,000 *reads* (not clusters) directly from `LCO_CFMRa`'s full 53,328-read
+pool -- which naturally weights by true cluster size, the right quantity
+to estimate "what fraction of all reads are affected": **98.96% mapped
+under default seeding, 100.00% under sensitive seeding -- 52 reads
+recovered, a 1.04-point effect** (95% CI roughly 0.76-1.32%, n=5,000).
+
+So: a real, reproducible, but modest effect -- not the "major, systemic"
+framing floated earlier, and not the "zero effect" the first, biased
+small sample suggested either. At full-bin scale (`ZBJ_CFMRa`: 617K
+reads) ~1% is still several thousand reads getting a more accurate real-
+support count, worth having fixed given the fix is free and safe, but
+this should be described as a modest correctness improvement in any
+writeup, not oversold as a major finding.
+
+**Relevance to decona:** its own per-cluster alignment call is
+`minimap2 -ax map-ont -k"$Kmer"` with `Kmer=15` as the script default --
+the same default just measured here. The source manuscript's methods
+don't mention overriding it. So decona very likely has the same ~1-point
+effect on its own consensus-building, with no equivalent check to catch
+it (see below) -- but "likely, by the same mechanism, at a similarly
+modest rate" is the accurate claim, not "decona has a major short-
+amplicon alignment problem." Worth stating plainly at that scale, not
+inflated.
 
 ## Is this a fix to decona, the tool this design is modeled on?
 
