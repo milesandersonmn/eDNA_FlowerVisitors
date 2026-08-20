@@ -78,12 +78,36 @@ the 8 intended pairs only. Folding uncalibrated bins into the primary result
 table would understate its actual confidence level. They remain available as
 a labeled secondary dataset rather than being discarded outright.
 
-**Open, unresolved:** a large, well-defined read-length peak in `unknown`
-(~390-470bp, on the order of 200K+ reads at full barcode scale) is not
-explained by any of the 20 possible primer combinations, intended or
-off-menu. Not yet investigated further (candidate explanations: mock
-community/positive control carryover, a contaminant, or something outside
-this primer set entirely).
+**The ~390-470bp peak: likely explained -- incomplete extension of the
+full-length Folmer product.** No primer *pair* (intended or off-menu)
+predicts a product in this range, but that's the wrong thing to search
+for. Extracted the 199,837 reads in this window from `unknown` and
+searched for single, unpaired *forward* primers (not requiring a reverse
+primer match at all): 49.0% (97,954 reads) have a real forward-primer
+hit. `LCO1490` (16,991 matches) and `ZBJArtF1c` (43,696 matches) each
+show a sharp, tight position cluster at ~69-79bp into the read --
+exactly the same position independently confirmed for genuine LCO1490
+matches elsewhere in this dataset, and far too tight to be chance
+matches from a short degenerate primer (those scatter across the whole
+read; see the LCO_HCO diagnostic above). `HymCOIF` and `LepiLucF` show
+the same pattern, bimodal rather than single-peaked but still tightly
+clustered, not scattered. So a large fraction of this peak is reads with
+a real, position-verified forward-primer start and *no* reverse-primer
+pairing anywhere in the read at all -- consistent with incomplete PCR
+extension (polymerase drop-off before completing a full-length product,
+plausible for the longer amplicons under competition each cycle -- see
+the LCO_HCO primer-competition finding above) rather than a novel
+off-target locus. The length range fits mechanistically too: 390-470bp
+sits between the short "rescued" products (where the internal
+CFMRa/mlCOIintR primers catch the extending strand around 150-350bp)
+and the full ~730-750bp Folmer product -- exactly the intermediate zone
+incomplete extension of a long amplicon would be expected to produce.
+
+Not fully closed out: haven't confirmed the *reverse*-primer-side is
+genuinely absent (vs. present but too degraded/short to detect), and
+haven't checked whether the recovered fraction (49%) accounts for the
+whole peak or whether a residual unexplained portion remains. Worth
+revisiting if it matters for interpreting `LCO_HCO`'s yield specifically.
 
 ## Primer competition (LCO_HCO suppression)
 
