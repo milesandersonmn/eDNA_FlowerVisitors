@@ -258,22 +258,81 @@ barcode_71's finding for all 90 production barcodes. LMU's SUP claim
 could be correct for other batches/sessions — this catches a mismatch
 per-barcode instead of assuming one global answer.
 
-## Open question: unpolished clusters at the 0.99 re-clustering stage
+## Re-clustering at 0.99 (species-level resolution) — built and validated
 
-Clusters below `polish.min_reads` (and any demoted for insufficient real
-alignment support) pass through as their raw, unpolished cd-hit
-representative — tagged `unpolished` in the output fasta header, not
-dropped, consistent with deferring the real-vs-noise call to Phase 3's
-`clustering.min_cluster_size` (set from the negative control).
+The second clustering stage (`rule recluster`, `cluster.smk`): re-clusters
+each bin's polished consensuses at `clustering.recluster_identity` (0.99).
+This, not the moderate 0.93 raw-read stage, is the step meant to actually
+resolve species identity — it runs on already error-corrected sequences, so
+a tight threshold means something here that it couldn't for noisy raw
+reads. Word length has to scale up with identity (cd-hit: 10-11 for
+0.95-1.0, vs. 8 for the moderate stage's 0.90-0.95) — added
+`clustering.recluster_word_length: 10` to config, a separate value from
+the moderate stage's `word_length`, since the two stages need different
+tuning.
 
-Not yet resolved: whether these unpolished, noise-uncorrected sequences
-should be re-clustered at the same strict 0.99 threshold as polished
-consensuses once Phase 2.2's re-clustering step is built. A raw
-singleton's own basecall noise could plausibly exceed 1% divergence from
-an already-polished consensus of its true species, causing it to fail
-to merge even when it should — inflating apparent rare-taxon OTU counts
-for exactly the low-coverage detections eDNA is meant to be sensitive
-to. The `polished`/`unpolished` tag already in each header keeps this
-adjustable later (e.g. looser matching for tagged-unpolished sequences)
-without re-deriving anything. Worth checking empirically once
-re-clustering exists, not deciding blind now.
+**Prototype validation** (`LCO_CFMRa`, 8,857 consensuses): 8,857 in, 8,790
+OTUs out — 24 multi-member OTUs, the rest singletons. One OTU absorbed 23
+separate moderate-stage clusters into a single species-level call. This is
+the mechanism working exactly as intended: cases where the moderate 0.93
+stage split one real species into multiple pieces get correctly resolved
+here.
+
+**Full production run, all 12 bins (8 intended + 4 incomplete-extension):**
+
+| bin | consensuses in | OTUs out | merged |
+|---|---:|---:|---:|
+| ZBJArtF1c_incomplete | 40,985 | 40,979 | 0.0% |
+| ZBJ_mlCOIintR | 69,083 | 68,123 | 1.4% |
+| ZBJ_CFMRa | 51,373 | 50,285 | 2.1% |
+| LCO_mlCOIintR | 28,175 | 27,840 | 1.2% |
+| LepiLucF_incomplete | 13,793 | 13,758 | 0.3% |
+| LCO1490_incomplete | 9,161 | 9,160 | 0.0% |
+| HymCOIF_incomplete | 8,106 | 8,094 | 0.1% |
+| LCO_CFMRa | 8,857 | 8,790 | 0.8% |
+| Ins_16S | 3,885 | 3,808 | 2.0% |
+| HymCOI_LepR1 | 1,973 | 1,939 | 1.7% |
+| LCO_HCO | 495 | 495 | 0.0% |
+| LepiLuc | 85 | 85 | 0.0% |
+
+Modest merge rates throughout (0-2.1%), consistent with the prototype:
+the moderate stage already did most of the real work of grouping
+same-species reads, so the tight stage is cleaning up the residual
+edge cases, not doing the bulk of the species resolution itself.
+
+## Resolved: unpolished sequences at the 0.99 re-clustering stage
+
+Previously flagged as an open question (see prior draft of this section):
+does an unpolished, noise-uncorrected pass-through sequence fail to merge
+with an already-polished consensus of its true species at the tight 0.99
+threshold, purely because its own uncorrected basecall noise pushes it
+over 1% divergent? Checked directly against the real `LCO_CFMRa` OTU
+output rather than guessing:
+
+- All 24 multi-member OTUs in that bin are **100% polished** — none mix
+  polished and unpolished sequences, none are all-unpolished.
+- All 8,073 unpolished sequences in the bin are **complete OTU
+  singletons** — not one merged with anything, polished or unpolished.
+
+Confirms the concern precisely: unpolished sequences functionally cannot
+consolidate with anything at this stage, including other unpolished
+copies of the same true species. Mechanistically expected once you think
+it through -- two independent noisy raw reads of the same true sequence
+diverge from *each other* by roughly the sum of their individual error
+rates, which routinely exceeds 1% even at decent per-read accuracy (recall
+mean ~Q20 for this data, ~99% per-base accuracy per read -- two such reads
+compared to each other, not to a corrected consensus, land close to the
+edge of or past a 1% threshold).
+
+**Implication for the conservative/liberal reporting split:** this is a
+concrete, data-backed reason unpolished sequences need separate handling,
+not just the abstract calibration argument from before. An unpolished
+detection can never show up as OTU-level corroborating evidence for
+another detection at this stage, by construction -- so treating unpolished
+and polished detections as equally confident in a combined table would be
+actively misleading, not just uncalibrated. Reinforces (doesn't just
+repeat) the existing plan: conservative tier = polished-only re-clustering
+run from the start (a genuinely separate DAG branch, not a post-hoc filter
+on combined output, since a combined run could still let an unpolished
+read merge into an otherwise all-polished OTU in bins where it happens to
+land close enough); liberal tier = everything, clearly labeled.

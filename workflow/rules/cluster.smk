@@ -64,3 +64,49 @@ rule cluster:
             -r 1 \
             > {log} 2>&1
         """
+
+
+rule recluster:
+    """Re-cluster polished consensuses at high (species-level) identity.
+
+    This, not the moderate raw-read clustering above, is the stage meant to
+    resolve species identity -- it runs on already error-corrected sequences,
+    so a tight 0.99 threshold is meaningful here in a way it wasn't for noisy
+    raw reads. word_length must scale up with identity (cd-hit: 10-11 @
+    0.95-1.0), separate from the moderate stage's word_length.
+
+    Runs on the WHOLE consensus.fasta -- polished and unpolished pass-through
+    sequences together, still distinguishable via the "polished"/"unpolished"
+    tag each header carries from polish_clusters.py. Known open question
+    (docs/demux_diagnostics.md): an unpolished sequence's own uncorrected
+    noise could push it just over 1% divergent from an already-polished
+    consensus of the same true species, causing it to fail to merge here even
+    when it should -- under-merging (redundant OTUs for one species), not
+    unsafe cross-contamination. Check empirically against real output rather
+    than deciding blind; revisit if it turns out to matter."""
+    input:
+        "results/consensus/{barcode}/{amplicon}.fasta",
+    output:
+        fasta="results/otus/{barcode}/{amplicon}.fasta",
+        clstr="results/otus/{barcode}/{amplicon}.fasta.clstr",
+    params:
+        identity=config["clustering"]["recluster_identity"],
+        word_length=config["clustering"]["recluster_word_length"],
+    log:
+        "results/logs/recluster/{barcode}_{amplicon}.log",
+    conda:
+        "../envs/cluster.yaml"
+    threads: 4
+    shell:
+        r"""
+        cd-hit-est \
+            -i {input} \
+            -o {output.fasta} \
+            -c {params.identity} \
+            -n {params.word_length} \
+            -d 0 \
+            -M 0 \
+            -T {threads} \
+            -r 1 \
+            > {log} 2>&1
+        """

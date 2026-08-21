@@ -7,11 +7,14 @@ reference_db: resources/reference_db/coi_16s.fasta   # built by a tracked script
 
 # --- clustering (per amplicon) ---
 # Cluster raw reads at MODERATE identity, polish, then re-cluster consensuses
-# at high identity. Word length must match identity (cd-hit: 5 @ 0.80, 8-9 @ 0.90-0.95).
+# at high identity. Word length must match identity (cd-hit: 5 @ 0.80, 8-9 @
+# 0.90-0.95, 10-11 @ 0.95-1.0 -- recluster_word_length is for the SECOND,
+# tight stage; word_length above is for the first, moderate raw-read stage).
 clustering:
   identity: 0.93          # cd-hit -c on raw reads
   word_length: 8          # cd-hit -w (decona), matched to identity above
   recluster_identity: 0.99
+  recluster_word_length: 10   # matched to recluster_identity, not word_length
   min_cluster_size: null  # set from Phase-3 crosstalk/negative-control noise floor
   subsample: 200          # cap reads/cluster for polishing cost (decona -R)
 
