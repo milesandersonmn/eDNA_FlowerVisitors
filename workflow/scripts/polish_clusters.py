@@ -31,7 +31,7 @@ from pathlib import Path
 
 
 def parse_clstr(clstr_path):
-    """Return {cluster_id: [(read_id, is_representative), ...]}."""
+    """Return {cluster_id: [(read_id, length, is_representative), ...]}."""
     members = {}
     cur = None
     with open(clstr_path) as fh:
@@ -41,9 +41,33 @@ def parse_clstr(clstr_path):
                 members[cur] = []
             else:
                 m = re.search(r">(\S+?)\.\.\.", line)
+                length = int(re.search(r"(\d+)nt", line).group(1))
                 is_rep = line.strip().endswith("*")
-                members[cur].append((m.group(1), is_rep))
+                members[cur].append((m.group(1), length, is_rep))
     return members
+
+
+def median_length_member(mem):
+    """Pick the member whose length is closest to the cluster's median length.
+
+    cd-hit's own pick (longest member, flagged '*') is unsafe to use as the
+    polishing draft: cd-hit-est's identity is matches / length-of-shorter-
+    sequence, so a single long outlier can cluster with many short
+    legitimate reads while still passing the identity threshold. Using that
+    outlier as the draft means downstream alignments of the short reads
+    cover only a small fraction of the draft's length (still "mapped", so
+    the presence-only eligibility check upstream doesn't catch it), and
+    racon/medaka then pass through the unsupported remainder of the draft
+    unchanged -- a "polished" consensus that's part real correction, part
+    silently-fabricated. Confirmed on a real cluster (docs/cluster_polish_diagnostics.md):
+    864nt representative, 98.5% of members ~183nt, aligned reads covering
+    ~22% of the draft. Median-length selection keeps the draft representative
+    of the cluster's actual reads; ties prefer cd-hit's own pick.
+    """
+    lengths = sorted(l for _, l, _ in mem)
+    n = len(lengths)
+    median = lengths[n // 2] if n % 2 else (lengths[n // 2 - 1] + lengths[n // 2]) / 2
+    return min(mem, key=lambda x: (abs(x[1] - median), not x[2]))[0]
 
 
 def extract_reads(gated_fastq, wanted_ids):
@@ -112,7 +136,6 @@ def write_merged_sam(path, sq_lines, body_lines):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--clstr", required=True)
-    ap.add_argument("--rep-fasta", required=True, help="cd-hit clustered.fasta (representatives)")
     ap.add_argument("--gated-fastq", required=True)
     ap.add_argument("--min-reads", type=int, required=True)
     ap.add_argument("--subsample", type=int, required=True)
@@ -140,31 +163,11 @@ def main():
     print(f"{len(members)} clusters total: {len(eligible)} eligible (>={args.min_reads} reads), "
           f"{len(small)} pass through unpolished", file=sys.stderr)
 
-    # representative sequences (cd-hit's clustered.fasta -- one per cluster)
-    rep_of = {}   # cluster_id -> representative read_id
-    for cid, mem in members.items():
-        rep_of[cid] = [r for r, isr in mem if isr][0]
-    rep_seq = {}  # read_id -> sequence
-    cur_id = None
-    for line in open(args.rep_fasta):
-        if line.startswith(">"):
-            cur_id = line[1:].split()[0]
-        else:
-            rep_seq[cur_id] = line.strip()
+    # draft/representative read per cluster: median-length member, not
+    # cd-hit's own longest-member pick (see median_length_member docstring).
+    rep_of = {cid: median_length_member(mem) for cid, mem in members.items()}
 
     out_records = []  # (header, sequence)
-
-    # pass-through for small clusters
-    for cid, mem in small.items():
-        rid = rep_of[cid]
-        out_records.append((f">cluster_{cid} unpolished size={len(mem)}", rep_seq[rid]))
-
-    if not eligible:
-        with open(args.out, "w") as f:
-            for h, s in out_records:
-                f.write(f"{h}\n{s}\n")
-        print("No clusters met --min-reads; wrote pass-through only.", file=sys.stderr)
-        return
 
     if args.tmpdir:
         Path(args.tmpdir).mkdir(parents=True, exist_ok=True)
@@ -173,15 +176,35 @@ def main():
         cluster_ids = list(eligible.keys())
         want_reads = {}
         for cid in cluster_ids:
-            ids = [r for r, _ in eligible[cid]]
+            ids = [r for r, _, _ in eligible[cid]]
             sub = random.sample(ids, min(args.subsample, len(ids)))
             for rid in sub:
                 want_reads[rid] = cid
 
-        all_found = extract_reads(args.gated_fastq, set(want_reads))
+        # one gated-fastq pass covers both the subsampled polishing reads
+        # and every cluster's draft sequence (small clusters' pass-through
+        # representative included) -- draft sequences now come from the
+        # gated reads themselves, not cd-hit's clustered.fasta, since the
+        # chosen draft read is often not cd-hit's own representative.
+        draft_wanted = set(rep_of.values())
+        all_found = extract_reads(args.gated_fastq, draft_wanted | set(want_reads))
+
+        rep_seq = {rid: rec[1].strip() for rid, rec in all_found.items() if rid in draft_wanted}
+
         reads_by_cluster = {cid: [] for cid in cluster_ids}
-        for rid, rec in all_found.items():
-            reads_by_cluster[want_reads[rid]].append(rec)
+        for rid, cid in want_reads.items():
+            reads_by_cluster[cid].append(all_found[rid])
+
+        # pass-through for small clusters
+        for cid, mem in small.items():
+            out_records.append((f">cluster_{cid} unpolished size={len(mem)}", rep_seq[rep_of[cid]]))
+
+        if not eligible:
+            with open(args.out, "w") as f:
+                for h, s in out_records:
+                    f.write(f"{h}\n{s}\n")
+            print("No clusters met --min-reads; wrote pass-through only.", file=sys.stderr)
+            return
 
         draft_seqs = {cid: rep_seq[rep_of[cid]] for cid in cluster_ids}
 

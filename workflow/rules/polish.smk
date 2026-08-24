@@ -20,7 +20,6 @@ rule polish:
     """Polish one amplicon bin's clusters into consensus sequences."""
     input:
         clstr="results/clusters/{barcode}/{amplicon}/clustered.fasta.clstr",
-        rep_fasta="results/clusters/{barcode}/{amplicon}/clustered.fasta",
         gated_fastq="results/demux_gated/{barcode}/{amplicon}.fastq.gz",
         script="workflow/scripts/polish_clusters.py",
     output:
@@ -39,7 +38,6 @@ rule polish:
         r"""
         python workflow/scripts/polish_clusters.py \
             --clstr {input.clstr} \
-            --rep-fasta {input.rep_fasta} \
             --gated-fastq {input.gated_fastq} \
             --min-reads {params.min_reads} \
             --subsample {params.subsample} \

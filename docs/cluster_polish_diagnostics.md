@@ -92,6 +92,46 @@ Two additional real failure modes found and fixed via full-scale testing
   detects this and falls back to the pre-racon draft for that one
   cluster instead of losing it or crashing the whole bin's run.
 
+**A third failure mode found later, more serious than the two above: the
+eligibility check verifies alignment *presence*, not *coverage*.** cd-hit-est
+picks the longest cluster member as its representative by default, and its
+identity metric is matches / length-of-shorter-sequence -- asymmetric, so a
+single rare long outlier read can cluster together with many short,
+legitimate reads while still clearing the identity threshold, purely because
+the metric is computed relative to the *short* read's length each time. When
+that happens, cd-hit's own representative pick is the long outlier, not a
+sequence representative of the cluster's actual reads.
+
+Confirmed on a real cluster (`LCO_CFMRa`, ungated clustering, cluster 17):
+8,058 members, 98.5% of them ~179-186nt, cd-hit's chosen representative
+864nt. All 20 tested short member reads *did* align to that 864nt
+representative under minimap2 (so the presence-only "mapped" check the
+demotion logic above uses passed cleanly, no demotion) -- but each
+alignment's CIGAR showed only ~185-190bp of reference span actually covered,
+~22% of the 864nt draft. Downstream, this cluster would have gone into
+racon/medaka polishing with the 864nt draft: racon corrects the ~188bp
+genuinely covered by real read votes, but the remaining ~676bp has no read
+support at all and passes through unchanged from cd-hit's pick -- a
+"polished" consensus that's part real correction, part silently-fabricated,
+both carrying the same nominal confidence in the output. Presence-only
+"mapped" is blind to this because a 22%-coverage alignment still has
+`RNAME != "*"`.
+
+**Fix**: stopped trusting cd-hit's own longest-member representative pick
+for the polishing draft. `polish_clusters.py` now selects, per cluster, the
+member whose length is closest to the cluster's *median* member length
+(`median_length_member`), using the actual read sequence from the gated
+FASTQ rather than cd-hit's `clustered.fasta` (which only contains the
+longest-member pick, not arbitrary members) -- `--rep-fasta` was removed
+from both the script and `rule polish` accordingly, since it's no longer
+needed. A rare long outlier can no longer become the draft: it's just
+another cluster member now, aligned like any other. Re-ran the exact
+cluster-17 scenario after the fix (isolated cluster + real reads, no
+downstream min-reads/subsample changes): the median-length member (183nt)
+was selected as the draft, medaka processed `cluster_17:0-184` at median
+depth 50 with no demotion, and the polished output is 184nt -- in the
+legitimate window, not the 864nt outlier.
+
 **Concretely, why cd-hit and minimap2 disagree on that single-real-read
 cluster (462, `LCO_CFMRa`):** cd-hit accepted 2 of its 3 assigned reads
 at >=93% identity to the representative; minimap2's default seeding

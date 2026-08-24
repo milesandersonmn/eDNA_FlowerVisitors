@@ -22,7 +22,11 @@ which is the point of documenting them.
    read-length distributions (peaks landed exactly where predicted after the
    shift). One pair (`LCO_HCO`, the full-length Folmer product) needed an
    empirical override instead — its real peak (730-750bp) sat well above the
-   naive primer-subtraction estimate, for reasons covered below.
+   naive primer-subtraction estimate (~658bp, the standard Folmer-fragment
+   figure). The mechanism for that gap is still unresolved — see "Open
+   question" under Primer competition below; it is *not* explained by the
+   competitive-suppression finding, which only accounts for `LCO_HCO`'s low
+   yield, not the length of the reads that do survive.
 3. **`mlCOIintR` primer sequence had a stray extra base.** Our copy read
    `GRGGRTAWACWGTTCAWCCWGTNCCR` (26nt); the source primer table (Becker 2025,
    Table 1, citing Krehenwinkel et al. 2022) has `GRGGRTAWACWGTTCAWCCWGTNCC`
@@ -231,6 +235,31 @@ explicitly for the framework write-up, since it argues for either avoiding
 nested primer pairs within one multiplex reaction, or explicitly budgeting
 for and reporting this bias when the design requires them (as here, for
 taxonomic-coverage reasons — see project rationale).
+
+This explains `LCO_HCO`'s low *yield* (why so few full-length products
+survive 45 cycles of competition against nested shorter ones) — it does
+**not** explain the separate observation above, that the reads which *do*
+survive land at a peak (~730-750bp) noticeably longer than the naive
+primer-arithmetic estimate (~658bp, the standard Folmer-fragment figure).
+Abundance and molecule length are different axes; a mechanism that
+suppresses copy number has no obvious reason to also lengthen the surviving
+molecules, and no such link was demonstrated here. An earlier draft of
+this doc did imply competitive suppression explained the length gap too —
+that was an unjustified leap, not a finding, and has been corrected here.
+
+**Open question: why is the true `LCO_HCO` peak longer than naive
+arithmetic predicts?** Not resolved. Attempted a direct diagnostic — parse
+cutadapt's linked-adapter `--info-file` to recover each true `LCO_HCO`
+read's insert length and how much sequence trails after the 3′ primer
+match, to check for un-trimmed residual sequence — but the coordinate math
+produced impossible results (negative insert lengths), indicating a
+misunderstanding of how cutadapt reports the second half of a linked-adapter
+match's position, not a real finding. No result from that attempt should be
+treated as evidence either way. Left open rather than guessed at further;
+revisit with a cleaner diagnostic (e.g. directly measuring reference span
+from a `minimap2` alignment against the expected Folmer reference, the way
+`cluster_polish_diagnostics.md`'s CIGAR-based coverage checks do, rather
+than parsing cutadapt's own coordinate output).
 
 ## Generalizable takeaways (for the framework)
 
