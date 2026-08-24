@@ -102,20 +102,46 @@ the metric is computed relative to the *short* read's length each time. When
 that happens, cd-hit's own representative pick is the long outlier, not a
 sequence representative of the cluster's actual reads.
 
-Confirmed on a real cluster (`LCO_CFMRa`, ungated clustering, cluster 17):
-8,058 members, 98.5% of them ~179-186nt, cd-hit's chosen representative
-864nt. All 20 tested short member reads *did* align to that 864nt
-representative under minimap2 (so the presence-only "mapped" check the
-demotion logic above uses passed cleanly, no demotion) -- but each
-alignment's CIGAR showed only ~185-190bp of reference span actually covered,
-~22% of the 864nt draft. Downstream, this cluster would have gone into
-racon/medaka polishing with the 864nt draft: racon corrects the ~188bp
-genuinely covered by real read votes, but the remaining ~676bp has no read
-support at all and passes through unchanged from cd-hit's pick -- a
-"polished" consensus that's part real correction, part silently-fabricated,
-both carrying the same nominal confidence in the output. Presence-only
-"mapped" is blind to this because a 22%-coverage alignment still has
-`RNAME != "*"`.
+First found on a cluster from `LCO_CFMRa`'s *ungated* clustering (leftover
+output from an earlier "do we even need the length gate" experiment, not
+what production `cluster`/`polish` actually see): cluster 17, 8,058
+members, 98.5% of them ~179-186nt, cd-hit's chosen representative 864nt,
+member alignments covering only ~22% of that draft.
+
+**Worth asking directly, since the real pipeline length-gates reads before
+clustering: doesn't that make this moot?** Checked against the real
+production gated `.clstr` files (`results/clusters/71/*/clustered.fasta.clstr`),
+not assumed either way -- gating shrinks the problem, it doesn't remove it:
+
+- **Tight-window bins** (per-amplicon `min`/`max` in `config.yaml`, e.g.
+  `LCO_CFMRa`: 142-222bp) bound the outlier's length to the window's own
+  span rather than eliminating it. Worst case found: cluster 33 -- **the
+  largest cluster in the entire bin, 25,008 members** -- shortest member
+  142nt, cd-hit's representative 217nt, 65% coverage. Real and
+  substantial, hitting the dominant cluster, just less extreme than the
+  ungated 22% case.
+- **The 4 incomplete-extension bins** (`demux_incomplete.py`; no
+  amplicon-specific window, only a loose 100-850bp sanity bound -- see
+  `docs/demux_diagnostics.md`) have essentially nothing bounding this at
+  all, since they share the same `cluster`/`polish` code path. E.g.
+  `LCO1490_incomplete` cluster 5 (1,087 members): shortest 101nt,
+  representative 789nt, 13% coverage -- as severe as the original ungated
+  example, not a hypothetical.
+
+So the fix is needed regardless of gating; gating changes the severity
+distribution (bounded-but-real for the 8 tight bins, effectively unbounded
+for the 4 loose-bound bins) rather than removing the failure mode. All 20
+tested short member reads in the original cluster-17 example *did* align
+under minimap2 (so the presence-only "mapped" check the demotion logic
+above uses passed cleanly, no demotion) -- the CIGAR-derived reference
+span was the only thing that revealed the gap. Downstream, an affected
+cluster goes into racon/medaka polishing with a misleadingly long draft:
+racon corrects the genuinely-covered region from real read votes, but the
+unsupported remainder passes through unchanged from cd-hit's pick -- a
+"polished" consensus that's part real correction, part silently-
+fabricated, both carrying the same nominal confidence in the output.
+Presence-only "mapped" is blind to this because a low-coverage alignment
+still has `RNAME != "*"`.
 
 **Fix**: stopped trusting cd-hit's own longest-member representative pick
 for the polishing draft. `polish_clusters.py` now selects, per cluster, the
@@ -125,12 +151,18 @@ FASTQ rather than cd-hit's `clustered.fasta` (which only contains the
 longest-member pick, not arbitrary members) -- `--rep-fasta` was removed
 from both the script and `rule polish` accordingly, since it's no longer
 needed. A rare long outlier can no longer become the draft: it's just
-another cluster member now, aligned like any other. Re-ran the exact
-cluster-17 scenario after the fix (isolated cluster + real reads, no
-downstream min-reads/subsample changes): the median-length member (183nt)
-was selected as the draft, medaka processed `cluster_17:0-184` at median
-depth 50 with no demotion, and the polished output is 184nt -- in the
-legitimate window, not the 864nt outlier.
+another cluster member now, aligned like any other.
+
+Validated post-fix on both cases: the ungated cluster-17 scenario (isolated
+cluster + real reads, no downstream min-reads/subsample changes) and,
+since that's not what production actually processes, the real *gated*
+`LCO_CFMRa` cluster 33 above (25,008 members straight from
+`results/clusters/71/LCO_CFMRa/clustered.fasta.clstr` and
+`results/demux_gated/71/LCO_CFMRa.fastq.gz`). Both selected a 183-184nt
+median-length draft instead of cd-hit's longer representative, medaka
+processed the region cleanly at median depth 50 with no demotion, and the
+polished output landed at 184nt -- in the legitimate window, not
+mismatched to it.
 
 **Concretely, why cd-hit and minimap2 disagree on that single-real-read
 cluster (462, `LCO_CFMRa`):** cd-hit accepted 2 of its 3 assigned reads
