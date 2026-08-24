@@ -164,6 +164,73 @@ processed the region cleanly at median depth 50 with no demotion, and the
 polished output landed at 184nt -- in the legitimate window, not
 mismatched to it.
 
+## Root-cause fix: cd-hit's own alignment-coverage control (`-aL`)
+
+The median-draft fix above is a downstream mitigation -- it picks a safer
+draft *after* cd-hit has already clustered a length-mismatched outlier in
+with everything else. Worth asking directly: why is cd-hit clustering them
+together at all? Checked `cd-hit-est -h` rather than assuming: default
+identity (`-G 1`, "global sequence identity") is
+
+    number of identical bases in alignment / length of the SHORTER sequence
+
+The longer sequence's own length never enters that calculation -- the
+identity threshold is structurally blind to how much of the *longer*
+sequence (the one that becomes the representative) the alignment actually
+covers. cd-hit ships the fix for exactly this: `-aL` ("alignment coverage
+for the longer sequence"), default `0.0` -- i.e. no constraint at all.
+`cluster.smk` never set it. This isn't a limitation of cd-hit, it's a gap
+in how this project was calling it. (`-aS`, the equivalent for the
+*shorter* sequence, is redundant to set explicitly under default `-G 1`:
+matches/length(shorter) >= the identity threshold already forces the
+shorter sequence's own coverage to ~1.0 by construction of "global"
+identity.)
+
+**Tested directly against real data, both clustering stages:**
+
+| stage | bin | before `-aL` | after `-aL 0.9` | cluster-count cost |
+|---|---|---|---|---:|
+| moderate (0.93) | `LCO_CFMRa` gated | largest cluster: n=25,008, 142-217nt, 65% coverage | split cleanly along real length modes; largest resulting cluster n=14,264, 180-200nt, 90% coverage | +1.3% (8,938 -> 9,054) |
+| recluster (0.99) | `LCO_CFMRa` OTUs | worst multi-member OTU: 80% coverage (n=5); next: 84% (n=23) | worst: 96%; next: 97% | +0.1% (8,790 -> 8,799) |
+
+Negligible cluster-count cost at both stages, and the previously-bloated
+cluster splits exactly where it should -- along its own real length
+sub-populations, not arbitrarily. `clustering.aL`/`clustering.recluster_aL`
+(0.9 each) added to `config.yaml`, wired into both `cluster` and
+`recluster` rules (`cluster.smk`).
+
+**Does decona have this fix?** No -- checked directly against decona
+source (`https://github.com/Saskia-Oosterbroek/decona`, file `decona`, all
+four `cd-hit-est` invocations: moderate clustering, the 0.99 second-pass
+clustering in both its polished/unpolished branches, and the final
+cross-barcode OTU call). None set `-aL`, `-aS`, `-A`, or any other
+alignment-coverage control. So decona has the same structural blind spot
+at every one of its clustering stages, with no equivalent to the
+downstream median-draft mitigation either (see above) -- likely a real,
+unflagged contributor to whatever fraction of decona's own consensuses
+mix a dominant sub-population with an unrelated-length outlier. Worth
+stating for the framework write-up as a concrete point of departure, not
+just "we changed some code."
+
+**Related but separate finding, not yet actioned:** decona runs `-g 1`
+(exhaustive best-match: compare each new sequence against *every* existing
+representative, not just the first that clears threshold) at all four
+cd-hit-est calls; this project's `cluster.smk` doesn't set `-g` and gets
+cd-hit's default `-g 0` (greedy first-match). This is the same mechanism
+already measured above ("cd-hit's clustering is greedy, not optimal") --
+`-g 1` would reduce, not eliminate, that boundary imprecision. Tested `-g 1`
+directly on the same real `LCO_CFMRa` gated input (53,328 reads) before
+adopting it: still running past 4 minutes of CPU time (vs. 28s for `-g 0`
+with the same `-aL 0.9`) at the time of writing -- roughly two orders of
+magnitude slower on one of this project's smaller bins. Given some
+production bins run into the hundreds of thousands of reads and this
+pipeline has to complete on BLACKBOX (shared desktop, no cluster, no
+SLURM), `-g 1` at that cost is very unlikely to be practical at full scale
+-- the same scalability wall this project already hit once with decona's
+literal per-cluster `medaka_consensus` loop, now showing up again on a
+different knob. Full timing result and decision to follow once the test
+completes; not adopted yet.
+
 **Concretely, why cd-hit and minimap2 disagree on that single-real-read
 cluster (462, `LCO_CFMRa`):** cd-hit accepted 2 of its 3 assigned reads
 at >=93% identity to the representative; minimap2's default seeding
