@@ -350,11 +350,13 @@ estimate suggests, and are worth acting on before the production run:
   concentrating threads on one barcode at a time (4 single-threaded jobs
   finish 4 bins in the time 1 four-threaded job finishes one bin 2.38x
   faster) -- consistent with the existing plan (`CLAUDE.md`:
-  "Parallelise across barcodes locally with `--cores`"). Worth lowering
-  `cluster`/`recluster`'s `threads:` from 4 to something in the 1-2 range
-  before the production run, so Snakemake's scheduler can pack more
-  concurrent barcode/bin jobs into the available cores -- not done here,
-  flagged for the production-run planning pass.
+  "Parallelise across barcodes locally with `--cores`"). Raised as a
+  possible optimization (lowering `cluster`/`recluster`'s `threads:` from
+  4 to 1-2 so Snakemake's scheduler can pack more concurrent barcode/bin
+  jobs into the available cores) -- **decided against**: keeping
+  `threads: 4` as-is. Recorded so a future session doesn't re-litigate
+  this; the efficiency data above is still valid if it's worth revisiting
+  once real production-run timing is in hand.
 - **This dev workstation is not the target hardware.** BLACKBOX (the
   production machine) may have more cores to spread barcode-level
   parallelism across; its real core count should be checked before
