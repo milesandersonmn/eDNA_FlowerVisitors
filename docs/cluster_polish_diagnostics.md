@@ -212,25 +212,40 @@ mix a dominant sub-population with an unrelated-length outlier. Worth
 stating for the framework write-up as a concrete point of departure, not
 just "we changed some code."
 
-## `-g 1` (exhaustive best-match): real impact measured, three fixes tried, none adopted
+## `-g 1` (exhaustive best-match): adopted, accuracy prioritized over speed
 
 **Related but separate finding:** decona runs `-g 1` (exhaustive best-match:
 compare each new sequence against *every* existing representative, not just
 the first that clears threshold) at all four cd-hit-est calls; this
-project's `cluster.smk` doesn't set `-g` and gets cd-hit's default `-g 0`
+project's `cluster.smk` didn't set `-g` and got cd-hit's default `-g 0`
 (greedy first-match). Same mechanism as "cd-hit's clustering is greedy, not
-optimal" above -- `-g 1` would reduce, not eliminate, that boundary
-imprecision, *if* it were tractable.
+optimal" above -- `-g 1` reduces, not eliminates, that boundary imprecision.
 
-**It isn't.** `-g 1` on the real `LCO_CFMRa` gated bin (53,328 reads, 9,054
-`-g 0` clusters) was killed after 14+ minutes of CPU time without
-finishing, vs. 28s for `-g 0` with the same `-aL 0.9` -- roughly two orders
-of magnitude slower on one of this project's smaller bins. Given production
-bins run into the hundreds of thousands of reads (`ZBJ_CFMRa`: 612,606) and
-this pipeline has to complete on BLACKBOX (shared desktop, no cluster, no
-SLURM), `-g 1` at that cost is not usable at full scale -- the same
-scalability wall this project already hit once with decona's literal
-per-cluster `medaka_consensus` loop, now showing up on a different knob.
+**Correction to an earlier draft of this note.** A first attempt at timing
+`-g 1` on the real `LCO_CFMRa` gated bin (53,328 reads, 9,054 `-g 0`
+clusters) was killed after `ps` showed "14+ minutes" and reported as
+infeasible ("two orders of magnitude slower"). That number was wrong: it
+was cumulative CPU time across 4 threads, not wall-clock time -- 14 minutes
+of 4-thread CPU time is only ~3.5 minutes of actual elapsed time, and the
+job was killed roughly halfway to completion. Rerun to completion: **8m31s
+real** for that bin, an 18x slowdown vs. `-g 0`'s 28s, not ~100x. Caught
+only because the run was later let finish instead of trusted from a
+partial kill -- worth flagging plainly since the wrong number briefly drove
+the whole subsequent investigation (see the two rejected fixes below, both
+motivated by treating `-g 1` as unusable).
+
+**Real cost at full production scale, measured, not extrapolated:**
+`ZBJ_CFMRa` (612,606 reads, the largest bin in `barcode_71`) took **3h11m12s
+wall clock** with `-g 1` + `-aL 0.9`, vs. `-g 0`'s ~1,100s CPU (~5-6min
+wall at 4 threads) for the same bin -- a real 33-38x slowdown, not
+infeasible, just expensive. Watched live via cd-hit-est's own progress
+checkpoints rather than guessed at: the per-read cost is highly
+non-uniform, tracking cd-hit's internal length-compatible candidate
+batches (a `-aL`-driven structural feature, not noise) -- some 40-80K-read
+segments finished in under 2 minutes, one 2,583-read tail segment alone
+took 54.5 minutes. Final cluster count (52,284) came out identical to
+`-g 0`'s, though identical *counts* do not imply identical per-read
+partitions (see the ground-truth comparison below).
 
 **Is the imprecision `-g 1` would fix actually consequential, or mostly
 noise-level ties?** Checked directly rather than assumed, since the
@@ -289,22 +304,69 @@ first:**
    OTUs sharing short conserved k-mers), not length diversity -- so
    splitting by length doesn't address it when the bin's real problem is
    the former.
-3. **`-g 1` alone** (already covered above): infeasible regardless.
+3. **`-g 1` alone**: not actually infeasible -- see the correction above.
+   The "14+ minutes, killed" number that motivated trying the two cheaper
+   fixes above was itself a measurement error (CPU-time/wall-clock
+   confusion on a prematurely-killed run).
 
-**Conclusion:** no tested fix closes this gap without either being too slow
-or making assignments worse. Kept `-g 0` + `-aL` (already committed) as the
-practical baseline. This is a real, measured, unresolved limitation, not a
-solved problem -- flagged for Phase 3: once taxonomy assignment (LCA/BLAST)
-exists, check directly whether `-g 0`-vs-true-best disagreement pairs
-actually resolve to different species or the same one. If mostly the same
-species, this is cosmetic (affects OTU-level read counts, not the species
-list or presence/absence, and this project's statistics are incidence-based
-only -- see `analysis/` and the rarefaction design). If it turns out to
-cross real species boundaries at meaningful rates, that's the point to
-invest in a genuine fix (e.g. iterative multi-pass refinement, not a
-one-shot correction) -- not before, since two cheap attempts already failed
-and a real fix is significant new engineering that deserves evidence it's
-needed first.
+**A fourth check, run specifically to see whether the disagreement even
+matters:** cross-referenced the 5,000-read ground-truth disagreement data
+against true (`-g 1`) cluster size. Reads `-g 0` gets *right* skew heavily
+toward small true clusters (median true-cluster size 6; 45.7% of correct
+reads belong to true clusters of <=3 members -- 90.3% of all true clusters
+in this data). Reads `-g 0` gets *wrong* skew the opposite way (median true
+size 91; only 4.6% involve clusters of <=3 members). So the imprecision is
+concentrated almost entirely in abundant taxa, not rare ones -- the
+opposite of what would threaten presence/absence detection for
+low-read-count taxa, which is what this project's incidence-based
+statistics actually depend on. What it does cause: an abundant taxon gets
+needlessly split into multiple redundant near-duplicate OTUs (confirmed:
+even restricting to disagreements involving true clusters of >=20 members,
+representative-to-representative identity is still ~90% median, so
+recluster does not merge them back). Whether that inflates final reported
+species richness depends on whether Phase 3's taxonomy assignment
+recognizes both fragments as the same species at the comparison stage --
+a concrete, cheap, checkable question for Phase 3, not resolved here.
+
+**Decision: adopt `-g 1` at both clustering stages (`clustering.g: 1` in
+config.yaml), accuracy prioritized over speed.** Made explicitly, not by
+default -- the measured cost is real (a full 90-barcode run could plausibly
+take days to weeks if bins comparable in size to `ZBJ_CFMRa` recur across
+most barcodes and jobs run sequentially; unconfirmed whether `barcode_71`
+is typical). Two things make that more tractable than a naive per-barcode
+estimate suggests, and are worth acting on before the production run:
+
+- **Barcode-level parallelism, not per-job threading.** Measured directly
+  (same 5,000-read subsample, `-g 1` + `-aL 0.9`, `-T 1/2/4/6`): 22.2s /
+  13.9s / 9.3s / 6.6s -- efficiency 100% / 80% / 59.5% / 55.8%. Scaling is
+  clearly sub-linear and falls off hard past 2 threads for typical
+  bin sizes (most of the 90x12 bin matrix is far smaller than
+  `ZBJ_CFMRa`). cd-hit-est parallelizes the per-read candidate search, not
+  across reads (inherently sequential processing order), so threading
+  efficiency scales with how deep the candidate pool is at any given
+  moment -- good for the one or two largest bins, poor for the rest. Given
+  a fixed core budget, running many barcodes concurrently at low thread
+  count should get more total work done per wall-clock hour than
+  concentrating threads on one barcode at a time (4 single-threaded jobs
+  finish 4 bins in the time 1 four-threaded job finishes one bin 2.38x
+  faster) -- consistent with the existing plan (`CLAUDE.md`:
+  "Parallelise across barcodes locally with `--cores`"). Worth lowering
+  `cluster`/`recluster`'s `threads:` from 4 to something in the 1-2 range
+  before the production run, so Snakemake's scheduler can pack more
+  concurrent barcode/bin jobs into the available cores -- not done here,
+  flagged for the production-run planning pass.
+- **This dev workstation is not the target hardware.** BLACKBOX (the
+  production machine) may have more cores to spread barcode-level
+  parallelism across; its real core count should be checked before
+  finalizing a time estimate for the full run.
+
+Phase 3 remains the place to independently verify this was the right call:
+once taxonomy assignment (LCA/BLAST) exists, check directly whether
+`-g 0`-vs-true-best disagreement pairs resolve to the same species (in
+which case the redundant-OTU cost was avoidable but harmless) or different
+ones (in which case `-g 1` was worth adopting for a reason beyond
+tidiness). Either way, the choice made here should be revisited with real
+taxonomy evidence, not left as an assumption.
 
 **Concretely, why cd-hit and minimap2 disagree on that single-real-read
 cluster (462, `LCO_CFMRa`):** cd-hit accepted 2 of its 3 assigned reads

@@ -28,6 +28,27 @@ clustering:
   # (redundant under -G 1: the shorter sequence's own coverage is already
   # ~1.0 by construction of "global" identity).
   aL: 0.9                 # cd-hit -aL: min alignment coverage of the longer sequence
+  # cd-hit's default -g 0 (greedy) assigns each read to the FIRST cluster
+  # whose representative clears the identity threshold, not the best one.
+  # -g 1 (exhaustive best-match) compares against every candidate instead.
+  # Measured directly against true ground truth (a subsample small enough
+  # for -g 1 to actually finish): -g 0 matches the true best-match
+  # partition on only 48.98% of reads; among disagreements, half have a
+  # >=2 point identity gap to the true best match (worst case 7 points),
+  # and those pairs are NOT reconciled by the 0.99 recluster stage
+  # (representative-to-representative identity only 87-96%, never near
+  # 99%). Cost: real, not assumed away -- full ZBJ_CFMRa (612,606 reads,
+  # the largest bin in barcode_71) took 3h11m wall clock with -g 1 vs.
+  # ~5-6min with -g 0, both with -aL 0.9 (see
+  # docs/cluster_polish_diagnostics.md for the full investigation,
+  # including two rejected cheaper alternatives -- minimap2-based
+  # reassignment measured WORSE than -g 0 baseline, length sub-binning
+  # doesn't generalize past small-scale artifacts). decona itself runs
+  # -g 1 at all its own cd-hit-est calls -- checked against source.
+  # Deliberate choice: accuracy over speed for this project (full
+  # 90-barcode run may take days; see threading/parallelism notes in
+  # docs/cluster_polish_diagnostics.md for how to make that tractable).
+  g: 1                     # cd-hit -g: 1 = exhaustive best-match, 0 = greedy first-match
   recluster_identity: 0.99
   recluster_word_length: 10   # matched to recluster_identity, not word_length
   recluster_aL: 0.9       # same fix, smaller effect here (already-polished input)

@@ -47,6 +47,7 @@ rule cluster:
         identity=config["clustering"]["identity"],
         word_length=config["clustering"]["word_length"],
         aL=config["clustering"]["aL"],
+        g=config["clustering"]["g"],
     log:
         "results/logs/cluster/{barcode}_{amplicon}.log",
     conda:
@@ -60,6 +61,7 @@ rule cluster:
             -c {params.identity} \
             -n {params.word_length} \
             -aL {params.aL} \
+            -g {params.g} \
             -d 0 \
             -M 0 \
             -T {threads} \
@@ -95,6 +97,7 @@ rule recluster:
         identity=config["clustering"]["recluster_identity"],
         word_length=config["clustering"]["recluster_word_length"],
         aL=config["clustering"]["recluster_aL"],
+        g=config["clustering"]["g"],
     log:
         "results/logs/recluster/{barcode}_{amplicon}.log",
     conda:
@@ -108,6 +111,7 @@ rule recluster:
             -c {params.identity} \
             -n {params.word_length} \
             -aL {params.aL} \
+            -g {params.g} \
             -d 0 \
             -M 0 \
             -T {threads} \
