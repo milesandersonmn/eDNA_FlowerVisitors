@@ -212,24 +212,99 @@ mix a dominant sub-population with an unrelated-length outlier. Worth
 stating for the framework write-up as a concrete point of departure, not
 just "we changed some code."
 
-**Related but separate finding, not yet actioned:** decona runs `-g 1`
-(exhaustive best-match: compare each new sequence against *every* existing
-representative, not just the first that clears threshold) at all four
-cd-hit-est calls; this project's `cluster.smk` doesn't set `-g` and gets
-cd-hit's default `-g 0` (greedy first-match). This is the same mechanism
-already measured above ("cd-hit's clustering is greedy, not optimal") --
-`-g 1` would reduce, not eliminate, that boundary imprecision. Tested `-g 1`
-directly on the same real `LCO_CFMRa` gated input (53,328 reads) before
-adopting it: still running past 4 minutes of CPU time (vs. 28s for `-g 0`
-with the same `-aL 0.9`) at the time of writing -- roughly two orders of
-magnitude slower on one of this project's smaller bins. Given some
-production bins run into the hundreds of thousands of reads and this
-pipeline has to complete on BLACKBOX (shared desktop, no cluster, no
-SLURM), `-g 1` at that cost is very unlikely to be practical at full scale
--- the same scalability wall this project already hit once with decona's
-literal per-cluster `medaka_consensus` loop, now showing up again on a
-different knob. Full timing result and decision to follow once the test
-completes; not adopted yet.
+## `-g 1` (exhaustive best-match): real impact measured, three fixes tried, none adopted
+
+**Related but separate finding:** decona runs `-g 1` (exhaustive best-match:
+compare each new sequence against *every* existing representative, not just
+the first that clears threshold) at all four cd-hit-est calls; this
+project's `cluster.smk` doesn't set `-g` and gets cd-hit's default `-g 0`
+(greedy first-match). Same mechanism as "cd-hit's clustering is greedy, not
+optimal" above -- `-g 1` would reduce, not eliminate, that boundary
+imprecision, *if* it were tractable.
+
+**It isn't.** `-g 1` on the real `LCO_CFMRa` gated bin (53,328 reads, 9,054
+`-g 0` clusters) was killed after 14+ minutes of CPU time without
+finishing, vs. 28s for `-g 0` with the same `-aL 0.9` -- roughly two orders
+of magnitude slower on one of this project's smaller bins. Given production
+bins run into the hundreds of thousands of reads (`ZBJ_CFMRa`: 612,606) and
+this pipeline has to complete on BLACKBOX (shared desktop, no cluster, no
+SLURM), `-g 1` at that cost is not usable at full scale -- the same
+scalability wall this project already hit once with decona's literal
+per-cluster `medaka_consensus` loop, now showing up on a different knob.
+
+**Is the imprecision `-g 1` would fix actually consequential, or mostly
+noise-level ties?** Checked directly rather than assumed, since the
+existing "60%/22% of reads disagree with minimap2's best match" finding
+never measured magnitude. Sampled 3,000 real `LCO_CFMRa` reads (post-`-aL`),
+found each one's true best-match cluster via minimap2 against all 9,054
+representatives: 78% disagree with cd-hit's `-g 0` assignment. For 500 of
+those, measured the actual identity gap between the assigned cluster and
+the true best match: only 11% are noise-level ties (<0.5 point gap);
+**half have a >=2 point gap**, worst cases up to 7 points (e.g. a read at
+92% identity to its assigned cluster, 98% to the real best match). The
+candidate clusters aren't reconciled at the 0.99 recluster stage either --
+representative-to-representative identity between assigned and true-best
+clusters is 87-96% in every case checked, nowhere near 99%. So a read
+landing in the wrong moderate-stage cluster stays in the wrong OTU
+permanently. Real, substantial, not noise.
+
+**Three candidate fixes tried, all rejected on real evidence, cheapest
+first:**
+
+1. **minimap2-based reassignment** (align every read against all `-g 0`
+   representatives, move it to whichever scores best). Validated against
+   true ground truth: subsampled 5,000 real reads, ran true `-g 1` on that
+   subsample (small enough to actually finish -- 10s, same 1,191 clusters
+   as `-g 0` on that subsample), then compared. `-g 0` baseline matches
+   true `-g 1` partition on 48.98% of reads. The reassignment approach
+   matched only **38.56%** (using minimap2's own primary-alignment pick) or
+   **33.28%** (re-ranking by identity instead) -- *worse than doing
+   nothing*, under both variants. Root cause: cd-hit-est is a single-pass
+   incremental algorithm (sorts longest-first, builds clusters as it goes);
+   `-g 1` only changes tie-breaking among clusters that already exist at
+   the point a given read is processed, so `-g 0` and `-g 1` partitions can
+   diverge into genuinely different cluster *sets*, not just different
+   routing through a shared one. Reassigning reads among `-g 0`'s already-
+   fixed representative set can't recover a cluster that only exists in
+   `-g 1`'s world -- that's not a tuning problem, it's the wrong operation.
+2. **Length sub-binning** (split each bin into narrow length windows before
+   clustering, so `-g 1` only has to search within a window, not the whole
+   bin). Real win where it applies -- same 5,000-read subsample,
+   sub-binned + `-g 1` per band matched the true `-g 1` partition on 52.86%
+   of reads (vs. 48.98% baseline), in 6.6s total. But tested directly on
+   the actual scale that matters, not assumed to generalize: both real
+   bins checked (`LCO_CFMRa` full 53,328 reads, `ZBJ_CFMRa` 612,606 reads)
+   have length distributions that are one smooth, densely-packed peak
+   (e.g. `ZBJ_CFMRa`: 154-164nt, no gaps), not multiple separable
+   populations. The dominant length band inherits 70-75% of the bin's
+   total cluster count either way, so it inherits almost all of the
+   original cost -- `-g 1` on `LCO_CFMRa`'s single largest band (40,040 of
+   53,328 reads, 6,372 of 9,054 clusters) still didn't finish in 2 minutes.
+   The apparent win on the 5,000-read subsample was an artifact of small
+   absolute scale (that subsample's whole-set `-g 1` was already only 10s),
+   not evidence of real separable structure -- worth flagging since it was
+   initially reported as a genuine improvement before being checked at the
+   scale that actually matters. Root cause `-g 1`'s cost responds to:
+   sequence-content diversity among same-length reads (many closely related
+   OTUs sharing short conserved k-mers), not length diversity -- so
+   splitting by length doesn't address it when the bin's real problem is
+   the former.
+3. **`-g 1` alone** (already covered above): infeasible regardless.
+
+**Conclusion:** no tested fix closes this gap without either being too slow
+or making assignments worse. Kept `-g 0` + `-aL` (already committed) as the
+practical baseline. This is a real, measured, unresolved limitation, not a
+solved problem -- flagged for Phase 3: once taxonomy assignment (LCA/BLAST)
+exists, check directly whether `-g 0`-vs-true-best disagreement pairs
+actually resolve to different species or the same one. If mostly the same
+species, this is cosmetic (affects OTU-level read counts, not the species
+list or presence/absence, and this project's statistics are incidence-based
+only -- see `analysis/` and the rarefaction design). If it turns out to
+cross real species boundaries at meaningful rates, that's the point to
+invest in a genuine fix (e.g. iterative multi-pass refinement, not a
+one-shot correction) -- not before, since two cheap attempts already failed
+and a real fix is significant new engineering that deserves evidence it's
+needed first.
 
 **Concretely, why cd-hit and minimap2 disagree on that single-real-read
 cluster (462, `LCO_CFMRa`):** cd-hit accepted 2 of its 3 assigned reads
