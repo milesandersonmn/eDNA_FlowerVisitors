@@ -45,9 +45,12 @@ which is the point of documenting them.
 | No primer match at all | 619,347 | 31.3% |
 
 Of the intended-pair matches, 1,178,263 (95.8%) survive the corrected length
-gate. `LCO_HCO` and `LepiLuc` remain low-yield (10-14% survival) for reasons
-believed genuine rather than a pipeline defect (see below), not yet
-independently confirmed.
+gate. `LCO_HCO` remains low-yield (10-14% survival) for reasons believed
+genuine rather than a pipeline defect (see below), not yet independently
+confirmed. `LepiLuc`'s low yield has a different, confirmed explanation --
+see "LepiLuc in barcode_71: not a real bin" below. It was never a
+low-yield *real* bin; every one of its reads is a false positive for this
+barcode, so "yield" isn't the right frame for it at all.
 
 ## Off-menu primer combinations (mostly reclassified -- see correction below)
 
@@ -277,3 +280,45 @@ than parsing cutadapt's own coordinate output).
 4. Quantifying reads as {on-target primer pair, off-menu combination,
    unexplained} is a cheap, generalizable QC figure for any multiplex eDNA
    design, independent of downstream taxonomy.
+
+## `LepiLuc` in barcode_71: not a real bin — a free false-positive calibration point
+
+`LepiLucF`/`LepiLucR` was not part of `barcode_71`'s actual PCR reaction
+(confirmed directly, not inferred from the data). Every read this pipeline
+has ever attributed to the `LepiLuc` bin for this barcode is therefore a
+false positive by construction -- there is no ambiguity to resolve the way
+there normally would be for a low-yield bin. That makes it a ready-made
+negative control for calibrating false-positive rates at each pipeline
+stage, using data already in hand:
+
+| stage | count | note |
+|---|---:|---|
+| raw reads (barcode_71 total) | 1,981,156 | — |
+| demux: linked-adapter match | 732 | 0.037% of all raw reads spuriously match this pair's `-e 0.15` primer search -- a real per-primer-pair baseline false-positive rate for the demux step itself |
+| survive length gate (272-352bp) | 97 | 86.8% of the 732 raw matches are rejected by the length gate alone -- a concrete, measured value for how much specificity the gate buys, not just the qualitative "yes we need it" argument from earlier in this doc |
+| polished consensuses | 87 | minimal collapse via clustering (97->87) -- consistent with scattered, non-repeating noise rather than a real population of similar amplicons, which is what "not a real bin" predicts |
+| survive chimera_filter | 81 | **6.9% flagged as chimeric despite there being no real chimeras possible in an entirely spurious population** -- not a real chimera rate, a direct empirical false-positive-rate calibration for vsearch's `--uchime_denovo` step on this data |
+
+**Correction to `docs/cluster_polish_diagnostics.md`'s chimera-removal
+section:** that doc's results table and the `HymCOI_LepR1` outlier
+investigation both used `LepiLuc`'s 6.9% chimera rate as if it were a
+normal bin's real rate (e.g. as a low-baseline comparison point alongside
+`LCO_HCO`). That comparison is invalid -- `LepiLuc`'s number measures
+chimera-detection false-positive rate on pure noise, not real chimera
+formation. `LCO_HCO` remains a valid comparison point; `LepiLuc` should not
+be read as "a real bin with a low rate" anywhere in this project's
+documentation.
+
+**Not yet checked: barcode-to-barcode crosstalk.** If `LepiLucF`/`LepiLucR`
+*was* included in some other barcode's PCR within the same sequencing pool,
+any genuine `LepiLuc` product in `barcode_71` (as opposed to pure
+primer-matching noise) would represent index-hopping/barcode crosstalk
+(the Dai et al. concern already flagged in the project's core design notes)
+-- a second, distinct thing this natural negative control could measure,
+separate from the primer-specificity numbers above. Not checkable with data
+currently on this workstation -- only `barcode_71`'s raw reads are synced
+locally (Phase 2 scope, one prototype barcode). Would need another
+barcode's raw reads pulled from the LRZ archive, specifically one confirmed
+to have received the `LepiLuc` primers, to test directly. Worth doing once
+more barcodes are in scope (Phase 3 decontamination, or the full production
+run) rather than a reason to pull extra data now.
