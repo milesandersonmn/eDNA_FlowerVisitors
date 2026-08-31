@@ -322,3 +322,145 @@ barcode's raw reads pulled from the LRZ archive, specifically one confirmed
 to have received the `LepiLuc` primers, to test directly. Worth doing once
 more barcodes are in scope (Phase 3 decontamination, or the full production
 run) rather than a reason to pull extra data now.
+
+## `demux_incomplete.py`'s core assumption breaks for conserved-motif primers
+
+Follows directly from the `LepiLuc`-in-barcode_71 finding above: since
+`LepiLucF` is confirmed absent from this barcode's PCR entirely (per the
+user directly, not inferred), and `LepiLucF_incomplete` still recovered
+15,939 consensuses with real, well-supported clusters (not scattered
+noise), those reads' true origin needed explaining.
+
+**Resolved via direct sequence inspection, not assumed.** Pulled the raw
+(untrimmed) read behind `LepiLucF_incomplete`'s largest cluster (839
+members) and re-ran the exact `demux_incomplete.py` cutadapt command on it
+alone. Confirmed: the `LepiLucF` match is real per the script's own logic
+(2 mismatches, within `-e 0.15`; position 17, legitimately inside the
+documented 13-21bp window -- not a case of the window check failing).
+Also found an exact `CO1CFMRa` match elsewhere in the same read, but
+neither of `CO1CFMRa`'s real primer partners (`LCO1490`, `ZBJArtF1c`) was
+present anywhere, ruling out "real `CO1CFMRa`-paired amplicon, just
+mislabeled." Translated the full 301bp read in all 6 frames (invertebrate
+mitochondrial code, correct for COI): one frame gives **zero stop codons**
+across the entire read, with immediately-recognizable universally-conserved
+COI motifs (e.g. `IGGFGNWLVPG`). This is unambiguously real, genuine COI
+protein-coding sequence -- not noise, not a chimera, not crosstalk.
+
+**The mechanism, once that's established, is straightforward:** `CO1CFMRa`
+and `LepiLucF` are both short "universal" primers, deliberately designed
+to bind *conserved* COI motifs so they work across diverse taxa. A
+conserved motif shows up at a consistent relative position in *any*
+sufficiently long real COI read, regardless of which primers actually
+amplified that specific molecule. `demux_incomplete.py`'s whole validation
+logic ("real primer matches cluster tightly at a consistent position;
+chance matches scatter across the read" -- see the script's own docstring)
+correctly rules out *random* noise, but has no way to distinguish a
+genuinely conserved-motif coincidence from a true priming event, because
+both produce the identical tight-clustering signature the check relies on.
+True origin of any specific affected read (which reaction actually
+produced it) is not recoverable from this alone.
+
+**How widespread, checked across all 4 bins rather than assumed to
+generalize from one bin:** for each `*_incomplete` bin, sampled 200 random
+consensuses and checked for a match to any *other* primer (not the bin's
+own labeled one):
+
+| bin | chimera rate | conserved-motif confound rate |
+|---|---:|---:|
+| `ZBJArtF1c_incomplete` | 14.3% | 0.5% |
+| `HymCOIF_incomplete` | 13.5% | 11.0% |
+| `LCO1490_incomplete` | 5.7% (not elevated) | 2.5% |
+| `LepiLucF_incomplete` | 18.1% | **18.5%** |
+
+`LepiLucF_incomplete`'s confound rate tracks its chimera rate almost
+exactly -- strong evidence the confound, not "incomplete-extension
+molecules are real chimera precursors" (the mechanism proposed in
+`docs/cluster_polish_diagnostics.md`'s chimera-removal section), is the
+dominant driver of that bin's elevated rate. `LCO1490_incomplete` staying
+low on both numbers together, consistently, isn't a coincidence.
+`ZBJArtF1c_incomplete`'s low confound rate despite a still-elevated
+chimera rate suggests its elevation has a genuinely different cause --
+the original incomplete-extension-precursor mechanism most likely still
+applies there. So: two real, distinct mechanisms are both present across
+these four bins, in different proportions, not one clean story -- worth
+keeping the confound and the chimera-formation explanations separate
+going forward rather than picking one as *the* answer for all four.
+
+**A further implication beyond mislabeling:** if a bin is a heterogeneous
+mix of unrelated, mislabeled real fragments (not one coherent amplicon
+population), `vsearch --uchime_denovo` has no way to know that -- its
+model assumes candidates in the same input set are legitimate co-amplifying
+templates, so it can call a spurious "chimera" between two genuinely
+unrelated real sequences that simply happen to overlap. That reframes what
+was checked earlier for `LepiLucF_incomplete`'s chimera calls (high
+scores, sensible abundance pattern) -- those checks confirm the
+*statistical signature* is real, not that the underlying biological
+interpretation (true PCR chimera formation) is correct. A mislabeled input
+set is a failure mode the chimera detector's own internal checks cannot
+see.
+
+## Cross-bin duplicate detection (`cross_bin_dedup`): built, validated, real result
+
+Implemented as a mitigation for the actual identified harm above -- not
+mislabeling itself, but the risk that a real detection captured (correctly
+or not) in a `*_incomplete` bin is also independently captured in its true
+bin, silently counting the same detection twice in the liberal reporting
+tier. Deliberately does not try to fix or relabel the recovery method
+itself (`demux_incomplete.py` is unchanged) -- a nested-primer-aware patch
+to that script was considered and set aside as too easy to get subtly
+wrong (see the discussion in this doc's git history); checking for
+duplicates directly, after the fact, catches the actual harm regardless of
+which mechanism caused the mislabeling, including ones not yet found.
+
+**Design** (`workflow/scripts/cross_bin_dedup.py`, `workflow/rules/
+dedup.smk`): aligns every `*_incomplete`-bin OTU against a pooled index of
+the 8 primary bins' OTUs (minimap2), plus pairwise comparisons between the
+4 `*_incomplete` bins themselves. A pair counts as the same detection only
+if identity >= 0.99 (matching the project's existing species-level
+threshold, not a new number) AND alignment coverage >= 80% of *both*
+sequences -- deliberately mirroring the `-aL` lesson from the clustering
+fix earlier in this project: checking coverage against only one side is
+exactly what let a short, coincidental overlap look like a strong match
+before. Flags only, via a report TSV -- doesn't relabel or delete
+anything; downstream counting/taxonomy work (Phase 3, not yet built) can
+consult it.
+
+**A real memory bug caught before it did more damage.** First
+implementation reused `polish_clusters.py`'s `-k8 -w1` minimap2 seeding
+tuning without reconsidering it for this different context. That setting
+is safe in `polish_clusters.py` because each call there has exactly one
+tiny target sequence (a single cluster's draft); here the reference is a
+pooled index of ~145,000 sequences, and `-w1` (near-zero minimizer
+downsampling) blew the index up to 4.2GB RSS and climbing, on a system
+already down to 804MB free -- confirmed directly (`ps`/`free`) before it
+caused a second crash. Also unnecessary on its own merits: this is a
+>=99%-identity near-exact-match search, not rescuing weak signal from
+noisy raw reads, so it never needed aggressive seeding sensitivity.
+Switched to stock `map-ont` defaults (k=15, w=10): peak memory dropped to
+504MB and the same test query finished in 3.2s instead of hanging.
+
+**Result on barcode_71** (all 12 bins, ~145K primary + ~74K
+`*_incomplete` OTUs): 505 duplicate pairs flagged (0.68% of `*_incomplete`
+OTUs) --
+
+| query bin | flagged |
+|---|---:|
+| `ZBJArtF1c_incomplete` | 260 |
+| `HymCOIF_incomplete` | 136 |
+| `LCO1490_incomplete` | 75 |
+| `LepiLucF_incomplete` | 34 |
+
+Roughly half the flagged pairs are against the 8 primary bins (the
+mechanism investigated above); roughly half are `*_incomplete`-vs-
+`*_incomplete` -- the same real molecule independently swept into two
+different mislabeled bins, confirming that comparison was worth including.
+
+**Worth noting, not a contradiction:** `ZBJArtF1c_incomplete` has the
+*most* flagged duplicates despite the *lowest* conserved-motif confound
+rate measured earlier (0.5%, see above). This check catches more than
+just that one mechanism -- a genuinely correctly-labeled incomplete-
+extension fragment can still be a near-complete duplicate of something
+already captured in its own true primary bin, with no primer-motif
+confound involved at all, just two pieces of evidence for the same real
+molecule. That's exactly the double-counting risk this was built to catch
+regardless of root cause.

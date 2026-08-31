@@ -13,6 +13,7 @@ include: "rules/demux.smk"
 include: "rules/cluster.smk"
 include: "rules/polish.smk"
 include: "rules/chimera.smk"
+include: "rules/dedup.smk"
 include: "rules/taxonomy.smk"
 
 rule all:

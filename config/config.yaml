@@ -55,6 +55,22 @@ clustering:
   min_cluster_size: null  # set from Phase-3 crosstalk/negative-control noise floor
   subsample: 200          # cap reads/cluster for polishing cost (decona -R)
 
+# --- cross-bin duplicate detection (liberal tier only) ---
+# *_incomplete bins can mislabel real DNA under the wrong primer's name
+# when that primer's target is a broadly-conserved motif (see
+# docs/demux_diagnostics.md) -- the risk isn't fabricated data, it's the
+# same real detection getting counted twice (once under its correct bin,
+# once under the mislabeled one). This flags (never deletes) likely
+# duplicates for downstream counting/taxonomy work to exclude.
+# min_identity matches the project's existing species-level threshold
+# (recluster_identity / taxonomy.species_identity) rather than introducing
+# a new number. min_coverage deliberately checks BOTH sequences, not just
+# the shorter one -- the same -aL lesson (coverage-blindness on one side
+# lets a short, coincidental overlap masquerade as a real match).
+dedup:
+  min_identity: 0.99
+  min_coverage: 0.80
+
 # --- per-amplicon expected length windows (bp) ---
 # Keyed by primer_set values used in samples.tsv / primers.fasta.
 # Windows are for the INSERT only (primers trimmed off by the demux rule,
