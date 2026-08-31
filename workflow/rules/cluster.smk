@@ -79,17 +79,22 @@ rule recluster:
     raw reads. word_length must scale up with identity (cd-hit: 10-11 @
     0.95-1.0), separate from the moderate stage's word_length.
 
-    Runs on the WHOLE consensus.fasta -- polished and unpolished pass-through
-    sequences together, still distinguishable via the "polished"/"unpolished"
-    tag each header carries from polish_clusters.py. Known open question
-    (docs/demux_diagnostics.md): an unpolished sequence's own uncorrected
-    noise could push it just over 1% divergent from an already-polished
-    consensus of the same true species, causing it to fail to merge here even
-    when it should -- under-merging (redundant OTUs for one species), not
-    unsafe cross-contamination. Check empirically against real output rather
-    than deciding blind; revisit if it turns out to matter."""
+    Runs on the WHOLE chimera-filtered consensus set -- polished and
+    unpolished pass-through sequences together, still distinguishable via
+    the "polished"/"unpolished" tag each header carries from
+    polish_clusters.py. Known open question (docs/demux_diagnostics.md): an
+    unpolished sequence's own uncorrected noise could push it just over 1%
+    divergent from an already-polished consensus of the same true species,
+    causing it to fail to merge here even when it should -- under-merging
+    (redundant OTUs for one species), not unsafe cross-contamination. Check
+    empirically against real output rather than deciding blind; revisit if
+    it turns out to matter.
+
+    Input is chimera_filter's output (results/consensus_clean/), not the
+    raw polish output -- chimeras must be removed before they can influence
+    OTU formation here (see workflow/rules/chimera.smk)."""
     input:
-        "results/consensus/{barcode}/{amplicon}.fasta",
+        "results/consensus_clean/{barcode}/{amplicon}.fasta",
     output:
         fasta="results/otus/{barcode}/{amplicon}.fasta",
         clstr="results/otus/{barcode}/{amplicon}.fasta.clstr",

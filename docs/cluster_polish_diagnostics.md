@@ -614,3 +614,161 @@ run from the start (a genuinely separate DAG branch, not a post-hoc filter
 on combined output, since a combined run could still let an unpolished
 read merge into an otherwise all-polished OTU in bins where it happens to
 land close enough); liberal tier = everything, clearly labeled.
+
+## Phase 2.3: chimera removal (vsearch --uchime_denovo) — built, validated, real chimera-rate findings
+
+Implemented `chimera_filter` (`workflow/rules/chimera.smk`): `vsearch
+--uchime_denovo` on each bin's polished consensuses
+(`results/consensus/{barcode}/{amplicon}.fasta`), between `polish` and
+`recluster` -- `recluster` rewired to depend on the chimera-filtered output
+(`results/consensus_clean/`), not the raw polished one.
+
+**Placement, not incidental:** on polished consensuses (not raw reads), and
+before the 0.99 recluster stage. `uchime_denovo` needs low-noise input to be
+reliable -- raw ~1%-error Nanopore reads would produce spurious apparent
+recombination breakpoints from basecall noise alone, and letting a chimera
+through to `recluster` risks it influencing OTU formation (cluster
+boundaries, representative picks) the same way `-aL` and `-g 1` already had
+to fix for different causes. `recluster`'s own merge rate is small
+(0.1-2.1% for most bins), so there's no efficiency argument for filtering
+after it instead.
+
+**Reference-free (`--uchime_denovo`), not `--uchime_ref`.** No external
+reference database is used at all -- de novo detection checks whether a
+sequence's two halves each match a *different, more-abundant sequence
+within the same bin*, not a database. Given the sparse Madagascar
+reference DB this project has, that's the right default (detection
+doesn't depend on reference completeness); worth remembering when
+interpreting results, since a bin's own chimera-detection quality depends
+on having enough good candidate "parents" within itself.
+
+**Abundance-weighted (`--sizein`).** Consensus headers already carry
+`size=N` (real-read support count) from `polish_clusters.py`; reformatted
+to a `;size=N` tag inline in the rule (not by editing `polish_clusters.py`,
+which would have triggered another expensive polish re-run) so vsearch can
+weight abundance when judging which of two candidate parents is more
+likely real vs. which sequence is the (expected to be less-abundant)
+recombinant. Stripped back out of final output IDs so downstream headers
+match the existing convention.
+
+**Full barcode_71 results** (chimera_filter + recluster re-run, all 12
+bins, ~2 minutes total -- much cheaper than the clustering stage, since it
+runs on consensus counts in the tens of thousands, not raw reads up to
+612K):
+
+| bin | consensuses | chimeras | rate | final OTUs |
+|---|---:|---:|---:|---:|
+| LCO_HCO | 496 | 42 | 8.5% | 443 |
+| LCO_CFMRa | 9,054 | 400 | 4.4% | 8,531 |
+| ZBJ_CFMRa | 52,284 | 3,583 | 6.9% | 47,888 |
+| HymCOI_LepR1 | 1,974 | 678 | **34.3%** | 1,261 |
+| ZBJ_mlCOIintR | 69,776 | 12,380 | 17.7% | 56,731 |
+| LCO_mlCOIintR | 28,349 | 1,686 | 5.9% | 26,311 |
+| LepiLuc | 87 | 6 | 6.9% | 81 |
+| Ins_16S | 4,053 | 102 | 2.5% | 3,746 |
+| ZBJArtF1c_incomplete | 50,483 | 7,214 | 14.3% | 42,846 |
+| LepiLucF_incomplete | 15,939 | 2,889 | 18.1% | 12,884 |
+| HymCOIF_incomplete | 10,194 | 1,378 | 13.5% | 8,650 |
+| LCO1490_incomplete | 10,576 | 603 | 5.7% | 9,921 |
+
+### `HymCOI_LepR1` outlier (34.3%): investigated, likely real, not a detection artifact
+
+Ruled out the two obvious detection-artifact explanations with real data
+before accepting the number:
+- **Not explained by unpolished input.** `LepiLuc` (97.7% unpolished) and
+  `LCO_HCO` (97.0% unpolished) have *higher* unpolished fractions than
+  `HymCOI_LepR1` (92.5%) but much lower chimera rates (6.9%, 8.5%) --
+  "mostly noisy raw-read input" doesn't track with the outlier.
+- **Not explained by sequence length.** `LCO_HCO` is the longest amplicon
+  (680-800bp, longer than `HymCOI_LepR1`'s 540-640bp) with a low rate --
+  "longer sequence, more spurious breakpoints" doesn't track either.
+
+Checked whether the calls themselves look like real signal instead:
+- **Confidence scores are not borderline.** Median uchime score for
+  `HymCOI_LepR1`'s flagged chimeras is 1.42 (max 54.3) vs. `LCO_HCO`'s
+  0.54 -- well above vsearch's default threshold (minh=0.28), not
+  threshold-hugging noise.
+- **Abundance pattern matches real chimera biology.** Every flagged
+  chimera is less abundant than its identified parent(s) (e.g. a size=6
+  query with size=30/45 parents; a size=48 query with size=186/188
+  parents) -- exactly the expected signature (a chimera forms
+  occasionally as an artifact, so should never outnumber the genuine
+  templates it recombined from). A handful of abundant sequences
+  (size=186, size=188) recur as parents across *multiple independent*
+  chimera calls -- expected if a few real, dominant templates are
+  frequently involved in template-switching events; not the pattern
+  random/spurious matching would produce.
+
+**Mechanistic explanation, grounded in the actual PCR protocol** (already
+documented in `docs/demux_diagnostics.md` from an earlier investigation,
+reconnected here): the manuscript's own methods (p.20) describe three
+genuinely separate PCR reactions pooled only after amplification --
+`Hym-COI-F`/`Lep-R1` alone (15µl), the "Freising Primer Set" multiplex
+(12µl: `LCO1490`, `HCO2198`, `ZBJArtF1c`, `mlCOIintR`, `CO1CFMRa`
+together), and `Ins_F`/`Ins_R` alone (3µl, 1:10 diluted). `HymCOI_LepR1`
+is amplified in its own isolated single-primer-pair tube, not the 5-primer
+multiplex most other bins come from. With only two primers competing for
+whatever they anneal to (not four other reverse primers as well), a
+broad-target primer pair amplifying many different species' templates in
+one tube across 45 cycles is a known chimera-promoting scenario (more
+opportunity for template-switching between unrelated, competing
+templates). Consistent, not proven beyond what the score/abundance checks
+already show -- would need Phase 3 taxonomy (do the two identified
+"parents" of a flagged chimera actually resolve to different species?) for
+independent confirmation.
+
+### The `*_incomplete` bins: partially explained, one confirmed exception
+
+Three of the four incomplete-extension bins are elevated relative to most
+intended-pair bins (13.5-18.1% vs. mostly 2.5-8.5%); the fourth
+(`LCO1490_incomplete`, 5.7%) is not. Checked score distributions for
+`ZBJArtF1c_incomplete` and `LepiLucF_incomplete` -- median ~0.53 and ~0.55,
+similar to baseline intended-pair bins like `LCO_mlCOIintR` (~0.47), not as
+dramatically elevated as `HymCOI_LepR1`'s. So the *confidence* evidence
+here is weaker than for `HymCOI_LepR1` -- these calls look plausible, not
+obviously borderline, but don't independently prove themselves the way
+`HymCOI_LepR1`'s scores did. The abundance pattern (chimera less abundant
+than parents) still held on spot-checks.
+
+**Two different mechanisms likely apply, not one:**
+
+1. **`HymCOIF_incomplete` (13.5%)** shares `HymCOI_LepR1`'s exact PCR
+   context -- both come from the same isolated `Hym-COI-F` tube. Same
+   explanation as above likely applies directly.
+2. **`ZBJArtF1c_incomplete` (14.3%) and `LCO1490_incomplete` (5.7%)**: both
+   forward primers (`ZBJArtF1c`, `LCO1490`) are confirmed members of the
+   main 5-primer "Freising Primer Set" multiplex (not an isolated
+   reaction) -- so mechanism (1) doesn't apply to either, yet one is
+   elevated and the other isn't. The relevant candidate mechanism instead:
+   these bins are, by construction (`demux_incomplete.py`), reads with a
+   confirmed forward primer and no confirmed reverse-primer pairing --
+   i.e. prematurely-terminated extension products. Classical PCR chimera
+   formation literature identifies exactly this as one of the primary
+   chimera-formation pathways: an incompletely-extended strand can act as
+   a "mega-primer" on a *different* template in a later cycle, producing a
+   genuine chimeric molecule. A population enriched for the
+   incomplete-extension signature would plausibly also be enriched for
+   real chimeras, independent of which PCR tube it came from. This is
+   consistent with `ZBJArtF1c_incomplete`'s elevation but **does not
+   explain why `LCO1490_incomplete` doesn't show the same pattern** --
+   confirmed exception, not resolved. Left open rather than forced to fit;
+   worth another look if it matters later (e.g. checking whether
+   `LCO1490_incomplete`'s recovered reads differ systematically in
+   position-window tightness or read-count from the other three).
+3. **`LepiLucF_incomplete` (18.1%)**: primer-pool membership genuinely
+   unconfirmed -- `LepiLucF`/`LepiLucR` (the `LepiLuc` bin's own dedicated
+   pair) isn't named in the manuscript's three-pool quote at all. Neither
+   mechanism above can be confidently assigned; the general
+   incomplete-extension-as-precursor argument (2) plausibly still applies
+   regardless of pool identity, but this is the least-confirmed of the
+   four incomplete bins' explanations.
+
+**Bottom line:** `HymCOI_LepR1`'s outlier status is well-supported by
+independent evidence (scores, abundance pattern, real PCR-protocol
+mechanism) and treated as real. The `*_incomplete` bins' elevated rates
+are plausible and mechanistically grounded but not independently
+confirmed to the same standard, and `LCO1490_incomplete` is a genuine,
+unexplained exception to the pattern -- documented as such rather than
+smoothed over. None of this blocks proceeding; revisit with Phase 3
+taxonomy if these specific bins' chimera calls turn out to matter for
+final conclusions.
