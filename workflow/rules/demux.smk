@@ -101,7 +101,8 @@ rule demux_by_primer:
                amplicon=list(AMPLICON_PAIRS) + ["unknown"]),
     params:
         adapters=_linked_adapters(),
-        error=config.get("demux", {}).get("error_rate", 0.15),  # tune in Phase 4
+        error=config["demux"]["error_rate"],
+        overlap=config["demux"]["overlap"],
         outdir=lambda wc: f"results/demux/{wc.barcode}",
         names=" ".join(AMPLICON_PAIRS),
     log:
@@ -115,6 +116,7 @@ rule demux_by_primer:
         cutadapt \
             --revcomp \
             -e {params.error} \
+            -O {params.overlap} \
             -j {threads} \
             {params.adapters} \
             -o "{params.outdir}/{{name}}.fastq.gz" \

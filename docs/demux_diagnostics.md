@@ -464,3 +464,99 @@ already captured in its own true primary bin, with no primer-motif
 confound involved at all, just two pieces of evidence for the same real
 molecule. That's exactly the double-counting risk this was built to catch
 regardless of root cause.
+
+## Trivial partial-match bug in linked-adapter demux: found, fixed, and it reveals `LCO_HCO` has essentially no real signal
+
+**The bug.** cutadapt's `-O`/`--overlap` (minimum bases required for a partial
+adapter match) defaulted to 3 -- its own tool default, never overridden.
+For a linked adapter's trailing half, this meant cutadapt could "trim" a
+read based on as little as 3 coincidentally-matching bases, treating that
+as if it were a real primer boundary. Confirmed directly on real
+`LCO_HCO` reads: 9 of 10 sampled raw reads had **no complete `HCO2198`
+match anywhere in the read at all** (checked exhaustively, generous
+tolerance, full read length), yet cutadapt matched and trimmed every one
+of them anyway, using exactly the same 3-base fragment each time ("TAA" --
+literally just the first 3 bases of `HCO2198`'s reverse complement). This
+is what was producing the ~730-750bp `LCO_HCO` peak flagged as unexplained
+in this doc's length-gate section above -- not real insert length, an
+artifact of a coincidental 3-mer (expected roughly every ~64bp by chance)
+determining where the read got cut.
+
+**Fix: `demux.overlap: 15`** (`config.yaml`, wired into `rule
+demux_by_primer`). Also surfaced `demux.error_rate` as an explicit config
+value while touching this -- it was previously a hidden Python-level
+default (`0.15`) never visible in `config.yaml`, inconsistent with this
+project's "nothing hardcoded in rules" convention.
+
+**Validated against a ground truth this project already has: the
+`LepiLuc` negative control** (confirmed absent from this barcode
+entirely -- see above). Default `-O` let 732 spurious `LepiLuc` matches
+through; `-O 15` cut that to 15 -- a 98% reduction in matches we know
+with certainty are all false positives. That's real evidence `-O 15`
+discriminates genuine matches from coincidental ones, not just an
+indiscriminate yield cut.
+
+**Effect on the other 7 bins: real yield cost, but clean.** Every bin
+loses some yield at `-O 15` (5-43% of matches), which was not initially
+obvious or assumed away -- checked directly per bin. For `ZBJ_CFMRa` and
+`Ins_16S` (checked in detail), the surviving matches are essentially
+full-length (`ZBJ_CFMRa`: median 23/23bp; `Ins_16S`: median 20/20bp) --
+consistent with genuinely truncated/incomplete reads being correctly
+excluded, not a sign of lost real signal. `Ins_16S` in particular
+(different gene, no other same-gene "universal" primer in this panel to
+cross-match against) is the cleanest case.
+
+### `LCO_HCO`: the full-length Folmer product is not reliably present in this dataset
+
+Fixing the trivial-match bug doesn't rescue `LCO_HCO` -- it reveals why
+there was never much to rescue. Checked precisely, not estimated:
+
+| stage | count | % of 1,981,156 total reads |
+|---|---:|---:|
+| raw linked-adapter match (`-O` default) | 6,040 | 0.305% |
+| survive `-O 15` (real overlap, not the 3bp artifact) | 139 | 0.007% |
+| survive a check for *any other primer's motif* (all 139 checked) | **4** | **0.0002%** |
+
+135 of 139 `-O 15` survivors (97.1%) carry another primer's motif
+somewhere in the read -- the same universal/conserved-COI-motif confound
+already characterized for `LepiLucF`/`CO1CFMRa`/`HymCOIF` above, now
+confirmed to affect `HCO2198` too (it is exactly the same category of
+primer: short, degenerate, designed to bind a conserved region so it
+works broadly). Confound breakdown across those 135: `LepR1` (120),
+`CO1CFMRa` (85), `ZBJArtF1c` (81), `mlCOIintR` (80), `HymCOIF` (50),
+`LepiLucF` (16), `LepiLucR` (3) -- essentially every other COI-region
+primer in the panel, consistent with these being generic, real COI
+fragments of unclear origin rather than anything specific to one confound
+mechanism.
+
+**The remaining 4 "clean" reads are not strong evidence of real signal
+either.** 0.0002% is below `LepiLuc`'s own confirmed-false-positive noise
+floor (0.037%, and `LepiLuc` is a primer *guaranteed* absent from this
+barcode). If a primer we know for certain isn't here still produces 185x
+more raw noise than `LCO_HCO`'s entire "clean" survivor count, 4 reads
+cannot be read as confident evidence of genuine full-length Folmer
+product in this sample.
+
+**Worth stating plainly, not hedging:** the ~700bp full Folmer product is
+not reliably captured in this eDNA dataset. This is consistent with basic
+eDNA biology, not just a pipeline limitation -- environmental DNA
+degrades progressively after shedding, and longer intact fragments survive
+and amplify less well than shorter ones. Designing an amplicon around the
+full ~700bp region for eDNA (as opposed to fresh tissue) works against
+that degradation pattern from the start. `LCO_HCO` should be treated as
+unreliable for this barcode -- likely for this whole dataset, since the
+mechanism (fragment length vs. eDNA degradation) isn't barcode-specific --
+similar in spirit to how the off-menu bin and `*_incomplete` tier are
+already kept out of the primary, trusted results rather than forced to
+look more reliable than they are.
+
+**Confirmed end-to-end, not just via standalone tests.** Re-ran the full
+barcode_71 pipeline (demux through recluster + cross-bin dedup, all 12
+bins, `-O 15` applied) rather than trusting the isolated `-O`-comparison
+tests alone. Result: `LCO_HCO` drops to **3 total gated reads** for the
+entire barcode (down from 496 consensuses / 443 OTUs under the old,
+buggy demux) -- 3 singletons, no clustering, nothing left to investigate
+further. The other 7 bins produced sensible OTU counts in the same
+general range as before, and cross-bin dedup found a similar number of
+duplicate pairs (580 vs. the earlier 505) -- no sign the `-O 15` change
+broke anything elsewhere. Full run: 71/71 jobs, no errors, 5h1m.

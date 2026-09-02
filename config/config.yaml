@@ -71,6 +71,28 @@ dedup:
   min_identity: 0.99
   min_coverage: 0.80
 
+# --- demux (cutadapt primer matching) ---
+demux:
+  error_rate: 0.15  # cutadapt -e (was a hidden Python-level default; now explicit)
+  # cutadapt -O: minimum overlap for a PARTIAL adapter match to be accepted.
+  # Default (3) let cutadapt anchor a linked adapter's trailing half on as
+  # little as 3 coincidental bases -- confirmed directly on real barcode_71
+  # LCO_HCO reads: 9 of 10 sampled reads had NO complete HCO2198 match
+  # anywhere in the read at all, yet cutadapt still "matched" and trimmed
+  # them, using a 3bp fragment ("TAA", the first 3 bases of HCO2198's
+  # revcomp) as if it were a real boundary. Raised to 15 and validated
+  # against the LepiLuc negative control (LepiLuc is confirmed absent from
+  # this barcode entirely -- see docs/demux_diagnostics.md): default -O
+  # let 732 spurious LepiLuc matches through; -O 15 cut that to 15 (98%
+  # reduction), confirming it discriminates real matches from coincidental
+  # ones rather than just cutting yield indiscriminately. Real yield cost
+  # exists and varies by bin (5-43% of matches lost across the other 7
+  # pairs) but those losses are clean -- checked directly, the surviving
+  # matches are essentially full-length (e.g. Ins_16S: median 20/20bp,
+  # ZBJ_CFMRa: median 23/23bp) -- consistent with genuinely truncated reads
+  # being correctly excluded, not a sign of lost real signal.
+  overlap: 15
+
 # --- per-amplicon expected length windows (bp) ---
 # Keyed by primer_set values used in samples.tsv / primers.fasta.
 # Windows are for the INSERT only (primers trimmed off by the demux rule,
