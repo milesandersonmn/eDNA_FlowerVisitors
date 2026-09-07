@@ -145,6 +145,30 @@ taxonomy:
   genus_identity: 0.97
   species_identity: 0.99
   lca_margin: 0.005       # hits within this identity of the best form the LCA set
+  # Query coverage per BLAST hit (blastn -outfmt qcovhsp), not just identity --
+  # same coverage-blindness lesson as clustering.aL and dedup.min_coverage
+  # (docs/cluster_polish_diagnostics.md): a short alignment that's high-identity
+  # over its own small span must not anchor a species-level call. Matches
+  # dedup's own threshold rather than inventing a new number.
+  min_query_coverage: 0.80
+  max_hits_per_query: 50  # blastn -max_target_seqs: enough for the LCA margin
+                           # to see real ties, without pulling every one of a
+                           # well-represented species' many redundant records
+
+# --- country -> ISO 3166-1 alpha-2, for GBIF range-plausibility lookups ---
+# Keyed by config/samples.tsv's "country" column values. Add an entry here
+# whenever a new country shows up in samples.tsv.
+country_iso:
+  Germany: DE
+  Madagascar: MG
+
+# --- NCBI E-utilities contact ---
+# Required by NCBI for bulk/automated use (reference DB build + the on-demand
+# accession->taxid->lineage lookups lca.py does per BLAST hit). Sent only to
+# NCBI's own API as their standard contact-identification param.
+ncbi:
+  email: "miles.anderson@tum.de"
+  api_key: null   # optional; raises E-utilities rate limit from 3 to 10 req/sec
 
 # --- basecalling provenance (fill from Phase 1) ---
 basecalling:

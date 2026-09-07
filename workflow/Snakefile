@@ -9,6 +9,16 @@ samples = pd.read_table(config["samples"], dtype=str).set_index("barcode", drop=
 BARCODES = samples["barcode"].tolist()
 AMPLICONS = list(config["amplicons"].keys())
 
+# Real amplicon names never contain "." -- without this, Snakemake's default
+# greedy wildcard matching makes e.g. "results/taxonomy/71/X.gbif.tsv" (rule
+# gbif_plausibility's own output) ALSO match rule lca_assign's "{amplicon}.tsv"
+# pattern with amplicon="X.gbif", spawning a second, bogus DAG branch that
+# demands a literal "X.gbif" amplicon all the way back through demux.
+# Confirmed directly: `snakemake -n` on a gbif_plausibility target produced
+# two conflicting MissingInputException branches before this was added.
+wildcard_constraints:
+    amplicon=r"[^./]+",
+
 include: "rules/demux.smk"
 include: "rules/cluster.smk"
 include: "rules/polish.smk"

@@ -23,12 +23,23 @@ rule chimera_filter:
     avoid triggering another polish re-run) from the `size=N` read-support
     count each header already has. --sizein lets vsearch use that when
     judging which of two candidate parents is more likely real vs. which
-    sequence is the (typically less-abundant) chimeric recombinant. Stripped
-    back out of the final output so downstream IDs match the existing
-    convention.
+    sequence is the (typically less-abundant) chimeric recombinant.
+
+    vsearch's own FASTA writer silently drops everything in the header after
+    the ";size=N" tag it was given -- confirmed directly (see
+    docs/cluster_polish_diagnostics.md): ">cluster_1;size=9 polished size=9"
+    in becomes ">cluster_1;size=9" out. A plain strip-the-tag cleanup step
+    (the original approach here) therefore lost every OTU's polished/
+    unpolished status and read-support count, repo-wide, undetected because
+    chimera-detection correctness was validated but header survival wasn't.
+    workflow/scripts/restore_chimera_headers.py rebuilds the full header by
+    joining vsearch's output back against the pre-vsearch input on cluster
+    ID (which DOES survive intact) instead of relying on vsearch to pass
+    description text through.
     """
     input:
-        "results/consensus/{barcode}/{amplicon}.fasta",
+        consensus="results/consensus/{barcode}/{amplicon}.fasta",
+        script="workflow/scripts/restore_chimera_headers.py",
     output:
         clean="results/consensus_clean/{barcode}/{amplicon}.fasta",
         chimeras="results/consensus_clean/{barcode}/{amplicon}.chimeras.fasta",
@@ -45,7 +56,7 @@ rule chimera_filter:
         nonchim="$outdir/{wildcards.amplicon}.nonchimeras.fasta.tmp"
         chim="$outdir/{wildcards.amplicon}.chimeras.fasta.tmp"
 
-        sed -E '/^>/{{s/^(>[^ ]+)( .*size=([0-9]+).*)$/\1;size=\3\2/}}' {input} > "$tagged"
+        sed -E '/^>/{{s/^(>[^ ]+)( .*size=([0-9]+).*)$/\1;size=\3\2/}}' {input.consensus} > "$tagged"
 
         vsearch --uchime_denovo "$tagged" \
             --sizein \
@@ -55,7 +66,7 @@ rule chimera_filter:
             --threads {threads} \
             > {log} 2>&1
 
-        sed -E 's/^(>[^;]+);size=[0-9]+/\1/' "$nonchim" > {output.clean}
-        sed -E 's/^(>[^;]+);size=[0-9]+/\1/' "$chim" > {output.chimeras}
+        python {input.script} --original {input.consensus} --stripped "$nonchim" --out {output.clean} >> {log} 2>&1
+        python {input.script} --original {input.consensus} --stripped "$chim" --out {output.chimeras} >> {log} 2>&1
         rm -f "$tagged" "$nonchim" "$chim"
         """

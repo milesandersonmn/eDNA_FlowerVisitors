@@ -560,3 +560,15 @@ further. The other 7 bins produced sensible OTU counts in the same
 general range as before, and cross-bin dedup found a similar number of
 duplicate pairs (580 vs. the earlier 505) -- no sign the `-O 15` change
 broke anything elsewhere. Full run: 71/71 jobs, no errors, 5h1m.
+
+**Project-wide status: expectation, not yet a confirmed fact.** The `-O 15`
+fix is global config, so it applies identically to every barcode in the
+full 90-barcode run without any barcode-specific carve-out. The causal
+mechanisms behind `LCO_HCO`'s collapse here -- `HCO2198` being a
+conserved, broadly cross-matching motif, and eDNA degradation
+disfavoring the longest (~700bp) intact product -- are structural, not
+particular to barcode_71's PCR or sequencing run, so the same collapse
+is expected in the other 89 barcodes too. But that's an expectation to
+verify against real multi-barcode data as the full run comes in, not a
+settled conclusion yet -- don't hard-code an exclusion for `LCO_HCO`
+anywhere in the pipeline on the strength of one barcode.

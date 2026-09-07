@@ -1,3 +1,4 @@
-barcode	sample_id	site	plant_species	primer_set	notes
-01	AB56	Berchtesgaden	Crepis_paludosa	HymCOI_LepR1	example row — replace
-02	AB57	Berchtesgaden	Clinopodium_nepeta	HymCOI_LepR1	example row — replace
+barcode	sample_id	site	country	plant_species	primer_set	notes
+01	AB56	Berchtesgaden	Germany	Crepis_paludosa	HymCOI_LepR1	example row — replace
+02	AB57	Berchtesgaden	Germany	Clinopodium_nepeta	HymCOI_LepR1	example row — replace
+71	TODO	TODO	Madagascar	TODO	TODO	Phase 2 prototype barcode; country confirmed directly by user (2026-09-07), rest of row not yet filled in
