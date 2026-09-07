@@ -14,6 +14,12 @@ columns are left blank, not an error; same for sample metadata (a barcode
 missing from samples.tsv gets blank sample_id/site/country/plant_species
 rather than blocking the whole table -- this table is meant to be
 manually reviewed, gaps should be visible, not silently dropped).
+
+`rank`/`taxon` are the original LCA call; `reported_rank`/`resolved_taxon`
+are what gbif_plausibility actually recommends reporting (it can demote a
+call one rank coarser when the original rank's range is implausible for
+the sample's country -- both stay in the table so a demotion is visible,
+never a silent substitution).
 """
 import argparse
 import csv
@@ -24,7 +30,7 @@ from pathlib import Path
 PATH_RE = re.compile(r"results/taxonomy_decontam/(?P<barcode>[^/]+)/(?P<amplicon>[^/]+)\.tsv$")
 
 OUT_FIELDS = [
-    "barcode", "amplicon", "otu", "rank", "taxon", "resolved_taxon",
+    "barcode", "amplicon", "otu", "rank", "taxon", "reported_rank", "resolved_taxon",
     "best_identity", "total_read_support", "decontam_status",
     "gbif_status", "gbif_occurrence_count",
     "sample_id", "site", "country", "plant_species",
@@ -82,9 +88,18 @@ def main():
                 "barcode": barcode,
                 "amplicon": amplicon,
                 "otu": otu,
+                # rank/taxon: the original LCA call, untouched -- kept so a
+                # demotion below is visible, never a silent substitution.
                 "rank": lrow.get("rank", ""),
                 "taxon": lrow.get("taxon", ""),
-                "resolved_taxon": grow.get("resolved_taxon", ""),
+                # reported_rank/resolved_taxon: what to actually treat as the
+                # call. gbif_plausibility can demote (e.g. species -> genus,
+                # confirmed on a real case: an LCA species call whose range
+                # was implausible for the sample's country) -- prefer its
+                # reported_rank when gbif ran, fall back to the LCA rank when
+                # it didn't (no resolvable country for this barcode yet).
+                "reported_rank": grow.get("reported_rank") or lrow.get("rank", ""),
+                "resolved_taxon": grow.get("resolved_taxon") or lrow.get("taxon", ""),
                 "best_identity": lrow.get("best_identity", ""),
                 "total_read_support": drow.get("total_read_support", ""),
                 "decontam_status": drow.get("decontam_status", ""),
