@@ -33,6 +33,7 @@ barcodes don't re-query the same accession or taxid twice.
 """
 import argparse
 import json
+import re
 import sys
 import time
 import urllib.error
@@ -47,13 +48,18 @@ RANKS = ["superkingdom", "kingdom", "phylum", "class", "order", "family", "genus
 RANK_ORDER = {r: i for i, r in enumerate(RANKS)}
 
 
-def http_get(url, params, retries=5):
-    query = urllib.parse.urlencode(params)
-    full_url = f"{url}?{query}"
+def http_post(url, params, retries=5):
+    """POST, not GET -- confirmed necessary on a real run: esummary with 200
+    batched accessions in the query string hit NCBI's own URL-length limit
+    (HTTP 414) well under what a plain byte-count estimate would suggest is
+    safe. NCBI's own E-utilities docs recommend POST for exactly this batch
+    size; GET was fine for esearch/efetch's much shorter id lists but not
+    for the wide accession/taxid batches lca.py resolves."""
+    data = urllib.parse.urlencode(params).encode()
     last_err = None
     for attempt in range(retries):
         try:
-            with urllib.request.urlopen(full_url, timeout=60) as resp:
+            with urllib.request.urlopen(url, data=data, timeout=60) as resp:
                 return resp.read()
         except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError) as e:
             last_err = e
@@ -80,8 +86,11 @@ def resolve_taxids(accessions, cache, email, tool, api_key, delay):
                    "email": email, "tool": tool}
         if api_key:
             params["api_key"] = api_key
-        data = json.loads(http_get(f"{EUTILS}/esummary.fcgi", params))
+        data = json.loads(http_post(f"{EUTILS}/esummary.fcgi", params))
         result = data.get("result", {})
+        if len(result.get("uids", [])) < len(batch):
+            print(f"    WARNING: requested {len(batch)} accessions, got "
+                  f"{len(result.get('uids', []))} back.", file=sys.stderr)
         for uid in result.get("uids", []):
             doc = result[uid]
             acc = doc.get("accessionversion") or doc.get("caption")
@@ -101,9 +110,17 @@ def resolve_lineages(taxids, cache, email, tool, api_key, delay):
                    "email": email, "tool": tool}
         if api_key:
             params["api_key"] = api_key
-        xml_bytes = http_get(f"{EUTILS}/efetch.fcgi", params)
+        xml_bytes = http_post(f"{EUTILS}/efetch.fcgi", params)
         root = ET.fromstring(xml_bytes)
-        for taxon in root.findall("Taxon"):
+        taxa = root.findall("Taxon")
+        if len(taxa) < len(batch):
+            # Confirmed necessary on a real run: a batch can come back
+            # syntactically valid (no exception) but semantically empty or
+            # partial with no HTTP-level error -- silently continuing here
+            # previously produced a 100%-empty cache with a "successful" exit.
+            print(f"    WARNING: requested {len(batch)} taxids, got {len(taxa)} back. "
+                  f"First 500 bytes of response: {xml_bytes[:500]!r}", file=sys.stderr)
+        for taxon in taxa:
             tid = taxon.findtext("TaxId")
             lineage = {}
             own_rank = taxon.findtext("Rank")
@@ -135,6 +152,24 @@ def rank_ceiling(best_identity, species_identity, genus_identity):
     if best_identity >= genus_identity:
         return "genus"
     return None
+
+
+_SSEQID_RE = re.compile(r"^[a-z]{2,4}\|([^|]+)\|?$")
+
+
+def clean_sseqid(sseqid):
+    """BLAST's -parse_seqids wraps recognized-format accessions as
+    'dbj|AB002173.1|' / 'gb|MK123456.1|' / 'emb|...|' in its own -outfmt
+    output -- confirmed directly on real blast.tsv output, consistently
+    across all three INSD source-db prefixes actually present. NCBI's
+    esummary tolerates being QUERIED with that wrapped form (silently
+    parses out the real accession), but its response reports the clean
+    accession.version back -- so caching under the wrapped query string
+    would leave every later lookup by the same wrapped sseqid unable to
+    find its own cached entry. Strip the wrapper before it's ever used as
+    a key, on both the query side and the lookup side, so they agree."""
+    m = _SSEQID_RE.match(sseqid)
+    return m.group(1) if m else sseqid
 
 
 def coarser(rank_a, rank_b):
@@ -177,7 +212,7 @@ def main():
             qseqid, sseqid, pident, qcovhsp = line.rstrip("\n").split("\t")
             if float(qcovhsp) / 100.0 < args.min_query_coverage:
                 continue
-            hits_by_query[qseqid].append((sseqid, float(pident)))
+            hits_by_query[qseqid].append((clean_sseqid(sseqid), float(pident)))
 
     all_accessions = sorted({sseqid for hits in hits_by_query.values() for sseqid, _ in hits})
     acc_cache = resolve_taxids(all_accessions, acc_cache, args.email, args.tool,

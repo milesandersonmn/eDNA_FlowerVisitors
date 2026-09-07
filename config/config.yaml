@@ -3,7 +3,7 @@
 
 samples: config/samples.tsv
 primers: config/primers.fasta
-reference_db: resources/reference_db/coi_16s.fasta   # built by a tracked script
+reference_db: resources/reference_db/coi_16s   # blastn -db basename (no extension -- makeblastdb's -out value), built by a tracked script
 
 # --- clustering (per amplicon) ---
 # Cluster raw reads at MODERATE identity, polish, then re-cluster consensuses
@@ -154,6 +154,16 @@ taxonomy:
   max_hits_per_query: 50  # blastn -max_target_seqs: enough for the LCA margin
                            # to see real ties, without pulling every one of a
                            # well-represented species' many redundant records
+
+# --- decontamination ---
+# Noise floor is DERIVED (rule negative_control_noise_floor), not guessed --
+# see docs/cluster_polish_diagnostics.md's chimera_filter header-loss fix for
+# why real read-support counts weren't even available for this until now.
+# null until a real negative-control barcode is identified among the 90 --
+# rule negative_control_noise_floor and rule decontam both fail loudly
+# (clear error, not a silent skip) if run while this is unset.
+decontam:
+  negative_control_barcode: null
 
 # --- country -> ISO 3166-1 alpha-2, for GBIF range-plausibility lookups ---
 # Keyed by config/samples.tsv's "country" column values. Add an entry here

@@ -9,13 +9,26 @@
 #                          to have a resolvable "country" in config/samples.tsv
 #                          (only barcode 71 does right now; others fail loudly
 #                          rather than silently skip the check).
-# rule decontam:           NOT YET IMPLEMENTED -- needs a negative-control
-#                          barcode identified (config["decontam"]["negative_
-#                          control_barcode"], settable independent of
-#                          samples.tsv being fully populated) to derive a real
-#                          noise floor. Also feeds config["clustering"]
-#                          ["min_cluster_size"] (currently null).
-# rule taxa_table:         NOT YET IMPLEMENTED -- depends on decontam.
+# rule negative_control_noise_floor:  the negative control's own OTUs -> a
+#                          real, measured per-amplicon noise floor (read
+#                          support + observed taxa), instead of guessing
+#                          config["clustering"]["min_cluster_size"].
+# rule decontam:           a real sample's OTUs -> flagged (never silently
+#                          dropped) against that floor, by count and by
+#                          taxon identity. Deliberately does NOT depend on
+#                          gbif_plausibility/samples.tsv country data --
+#                          runs off lca_assign's plain taxonomy output, so
+#                          it isn't blocked by metadata the way GBIF
+#                          checking is.
+# rule taxa_table:         joins decontam + lca_assign + gbif_plausibility +
+#                          samples.tsv into the final table. Scoped to
+#                          AVAILABLE_BARCODES (barcodes with a real
+#                          resources/reads/ file on disk), not the full
+#                          samples.tsv barcode list -- most rows there are
+#                          still placeholders with no actual reads, and
+#                          requiring all 90 barcodes present before ANY
+#                          output could be produced would make this
+#                          impossible to run incrementally.
 #     output: "results/final/taxa_detected.tsv"
 #
 # Reference DB scope: Insecta COI+16S from NCBI, no geographic restriction at
@@ -39,10 +52,13 @@ rule blast:
     """
     input:
         query="results/otus/{barcode}/{amplicon}.fasta",
-        db=config["reference_db"],
+        # .njs is one of the small files makeblastdb always writes -- tracks
+        # freshness without needing every .n* index file listed individually.
+        db_marker=f"{config['reference_db']}.njs",
     output:
         "results/logs/blast/{barcode}_{amplicon}.tsv",
     params:
+        db=config["reference_db"],
         max_hits=config["taxonomy"]["max_hits_per_query"],
     log:
         "results/logs/blast/{barcode}_{amplicon}.log",
@@ -53,7 +69,7 @@ rule blast:
         r"""
         blastn \
             -query {input.query} \
-            -db {input.db} \
+            -db {params.db} \
             -out {output} \
             -outfmt "6 qseqid sseqid pident qcovhsp" \
             -max_target_seqs {params.max_hits} \
@@ -132,6 +148,116 @@ rule gbif_plausibility:
             --taxonomy-tsv {input.taxonomy} \
             --country {params.country} \
             --cache-dir results/.gbif_cache \
+            --out {output} \
+            > {log} 2>&1
+        """
+
+
+def _negative_control_barcode():
+    barcode = config["decontam"]["negative_control_barcode"]
+    if not barcode:
+        raise WorkflowError(
+            "config['decontam']['negative_control_barcode'] is not set -- "
+            "decontam needs a real negative-control barcode identified among "
+            "the 90 before it can run. See docs/cluster_polish_diagnostics.md."
+        )
+    return barcode
+
+
+rule negative_control_noise_floor:
+    """Derive one amplicon's noise floor from the negative control's own OTUs.
+
+    Real read-support counts (see workflow/scripts/decontam.py) only became
+    available post-chimera-filtering after fixing the header-loss bug in
+    chimera_filter (docs/cluster_polish_diagnostics.md) -- this couldn't
+    have been built correctly before that fix.
+    """
+    input:
+        clstr=lambda wc: f"results/otus/{_negative_control_barcode()}/{wc.amplicon}.fasta.clstr",
+        consensus_clean=lambda wc: f"results/consensus_clean/{_negative_control_barcode()}/{wc.amplicon}.fasta",
+        taxonomy=lambda wc: f"results/taxonomy/{_negative_control_barcode()}/{wc.amplicon}.tsv",
+        script="workflow/scripts/decontam.py",
+    output:
+        "results/logs/decontam/{amplicon}_noise_floor.json",
+    log:
+        "results/logs/decontam/{amplicon}_noise_floor.log",
+    conda:
+        "../envs/python.yaml"
+    shell:
+        r"""
+        python {input.script} --mode floor \
+            --clstr {input.clstr} \
+            --consensus-clean {input.consensus_clean} \
+            --taxonomy {input.taxonomy} \
+            --amplicon {wildcards.amplicon} \
+            --negative-control-barcode {config[decontam][negative_control_barcode]} \
+            --out {output} \
+            > {log} 2>&1
+        """
+
+
+rule decontam:
+    """Flag one real sample's OTUs against the negative-control noise floor
+    (by read-support count and by taxon identity). Never silently drops --
+    downstream taxa_table decides what to do with flagged rows."""
+    input:
+        clstr="results/otus/{barcode}/{amplicon}.fasta.clstr",
+        consensus_clean="results/consensus_clean/{barcode}/{amplicon}.fasta",
+        taxonomy="results/taxonomy/{barcode}/{amplicon}.tsv",
+        floor="results/logs/decontam/{amplicon}_noise_floor.json",
+        script="workflow/scripts/decontam.py",
+    output:
+        "results/taxonomy_decontam/{barcode}/{amplicon}.tsv",
+    log:
+        "results/logs/decontam/{barcode}_{amplicon}.log",
+    conda:
+        "../envs/python.yaml"
+    shell:
+        r"""
+        python {input.script} --mode filter \
+            --clstr {input.clstr} \
+            --consensus-clean {input.consensus_clean} \
+            --taxonomy {input.taxonomy} \
+            --floor {input.floor} \
+            --out {output} \
+            > {log} 2>&1
+        """
+
+
+import glob as _glob
+
+# Only barcodes with a real reads file, not the full samples.tsv list (which
+# still has placeholder rows with no data behind them -- see samples.tsv's
+# own barcode 71 row vs. 01/02). Lets taxa_table run incrementally as real
+# barcodes come in, instead of requiring all 90 present at once.
+AVAILABLE_BARCODES = sorted(
+    Path(f).name.split(".")[0] for f in _glob.glob("resources/reads/*.fastq.gz")
+)
+TAXA_TABLE_AMPLICONS = AMPLICONS + [f"{p}_incomplete" for p in INCOMPLETE_PRIMERS]
+
+
+rule taxa_table:
+    """Final per-sample taxon table: decontam + lca_assign + gbif_plausibility
+    + samples.tsv, one row per surviving OTU. See workflow/scripts/taxa_table.py.
+    """
+    input:
+        decontam=expand(
+            "results/taxonomy_decontam/{barcode}/{amplicon}.tsv",
+            barcode=AVAILABLE_BARCODES, amplicon=TAXA_TABLE_AMPLICONS,
+        ),
+        samples=config["samples"],
+        script="workflow/scripts/taxa_table.py",
+    output:
+        "results/final/taxa_detected.tsv",
+    log:
+        "results/logs/taxa_table.log",
+    conda:
+        "../envs/python.yaml"
+    shell:
+        r"""
+        python {input.script} \
+            --decontam-tsvs {input.decontam} \
+            --samples {input.samples} \
             --out {output} \
             > {log} 2>&1
         """

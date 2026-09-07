@@ -39,9 +39,46 @@ python3 resources/build_reference_db.py \
     "${api_key_args[@]}"
 
 echo "== combining markers into one FASTA =="
-cat "$RAWDIR"/COI.fasta "$RAWDIR"/16S.fasta > "$OUTDIR/coi_16s.fasta"
+cat "$RAWDIR"/COI.fasta "$RAWDIR"/16S.fasta > "$OUTDIR/coi_16s.raw.fasta"
+
+echo "== deduplicating by accession (COI/16S queries can overlap on records =="
+echo "   annotated with both, e.g. mitogenome fragments -- confirmed on a real"
+echo "   run: 8 duplicate ids out of 3,034,276, makeblastdb -parse_seqids"
+echo "   requires unique ids and errors out otherwise) =="
+python3 - "$OUTDIR/coi_16s.raw.fasta" "$OUTDIR/coi_16s.fasta" <<'PYEOF'
+import sys
+seen = set()
+n_in = n_out = 0
+with open(sys.argv[1]) as fin, open(sys.argv[2], "w") as fout:
+    write = False
+    for line in fin:
+        if line.startswith(">"):
+            n_in += 1
+            seq_id = line[1:].split()[0]
+            write = seq_id not in seen
+            seen.add(seq_id)
+            n_out += write
+        if write:
+            fout.write(line)
+print(f"  {n_in} records in, {n_out} out ({n_in - n_out} duplicates dropped)", file=sys.stderr)
+PYEOF
+rm -f "$OUTDIR/coi_16s.raw.fasta"
 
 echo "== building BLAST database =="
+# `conda` itself (not just makeblastdb) needs to be resolvable -- confirmed
+# on a real run: `conda env list`/`conda run` failed with "command not
+# found" even though conda.sh had been sourced, because that only defines a
+# shell FUNCTION, not a PATH entry, and subprocesses don't inherit it. Look
+# in the usual install locations rather than hardcoding one machine's path
+# (this needs to also work unmodified on BLACKBOX).
+if ! command -v conda >/dev/null 2>&1; then
+    for base in "$HOME/miniconda3" "$HOME/anaconda3" "$HOME/miniforge3" /opt/conda; do
+        if [ -x "$base/condabin/conda" ]; then
+            export PATH="$base/condabin:$base/bin:$PATH"
+            break
+        fi
+    done
+fi
 if command -v makeblastdb >/dev/null 2>&1; then
     MAKEBLASTDB=(makeblastdb)
 else

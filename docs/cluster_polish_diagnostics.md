@@ -772,3 +772,43 @@ unexplained exception to the pattern -- documented as such rather than
 smoothed over. None of this blocks proceeding; revisit with Phase 3
 taxonomy if these specific bins' chimera calls turn out to matter for
 final conclusions.
+
+## Header-loss bug in `chimera_filter`: found during Phase 3 decontam design, fixed, re-run
+
+`chimera_filter`'s original final step (`sed -E 's/^(>[^;]+);size=[0-9]+/\1/'`)
+was written on the assumption that vsearch's `--nonchimeras`/`--chimeras`
+output would preserve each header's full description (`polished size=N` /
+`unpolished size=N`) alongside the `;size=N` tag added for `--sizein`, and
+would just strip the tag back off. It doesn't. Confirmed directly with a
+tiny controlled vsearch run: `>cluster_1;size=9 polished size=9` in becomes
+`>cluster_1;size=9` out -- vsearch's own FASTA writer silently drops
+everything after a `;size=N` annotation. The old sed then stripped even
+that, leaving every surviving OTU with a bare `>cluster_N` header --
+**every bin's polished/unpolished status and real-read-support count was
+lost immediately after chimera filtering, for the entire barcode_71 run**,
+undetected because chimera_filter's own validation checked chimera-
+detection correctness (nonchimera/chimera counts), not header survival.
+
+Not caught earlier because nothing downstream needed that metadata yet --
+`recluster` only uses sequences/IDs for clustering, and `cross_bin_dedup`
+only uses sequences for alignment. It surfaced designing Phase 3 decontam,
+which needs real read-support counts to build a negative-control noise
+floor.
+
+**Fix:** don't rely on the header surviving vsearch. Before tagging,
+nothing changes; after vsearch runs, `workflow/scripts/
+restore_chimera_headers.py` rebuilds each surviving/chimeric sequence's
+full header by joining vsearch's output back against the pre-vsearch
+`results/consensus/` file on cluster ID (`cluster_N`) -- which DOES survive
+intact through vsearch, only the free-text description after the size tag
+is lost. Applied to both `--nonchimeras` and `--chimeras` outputs.
+
+**Verified on real data, not just a unit test.** Re-ran `chimera_filter` ->
+`recluster` -> `cross_bin_dedup` for all 12 barcode_71 bins (the expensive
+`cluster`/`polish` stages were untouched and reused). Every bin restored
+100% of its headers with zero ID mismatches (e.g. `ZBJ_CFMRa`: 46892/46892
+non-chimeras, 3467/3467 chimeras). Final OTU counts and cross-bin-dedup
+pair count (581, vs. 580/505 from the earlier pre-fix runs) are unchanged
+within normal variation -- confirms this was a pure metadata-loss bug, not
+something that affected chimera detection, clustering, or dedup logic
+itself.
