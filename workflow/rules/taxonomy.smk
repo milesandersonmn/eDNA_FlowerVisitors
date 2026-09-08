@@ -64,7 +64,7 @@ rule blast:
         "results/logs/blast/{barcode}_{amplicon}.log",
     conda:
         "../envs/blast.yaml"
-    threads: 4
+    threads: config["taxonomy"]["blast_threads"]
     shell:
         r"""
         blastn \
@@ -97,6 +97,7 @@ rule lca_assign:
         species_identity=config["taxonomy"]["species_identity"],
         genus_identity=config["taxonomy"]["genus_identity"],
         min_query_coverage=config["taxonomy"]["min_query_coverage"],
+        workers=config["taxonomy"]["ncbi_workers"],
         email=config["ncbi"]["email"],
         api_key_args=lambda wc: (
             ["--api-key", config["ncbi"]["api_key"]] if config["ncbi"]["api_key"] else []
@@ -113,6 +114,7 @@ rule lca_assign:
             --species-identity {params.species_identity} \
             --genus-identity {params.genus_identity} \
             --min-query-coverage {params.min_query_coverage} \
+            --workers {params.workers} \
             --cache-dir results/.taxonomy_cache \
             --email {params.email} \
             {params.api_key_args} \

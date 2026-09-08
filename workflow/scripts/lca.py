@@ -32,9 +32,11 @@ reference sequences that never get hit. Results are cached to disk
 barcodes don't re-query the same accession or taxid twice.
 """
 import argparse
+import concurrent.futures
 import json
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -46,6 +48,29 @@ from pathlib import Path
 EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 RANKS = ["superkingdom", "kingdom", "phylum", "class", "order", "family", "genus", "species"]
 RANK_ORDER = {r: i for i, r in enumerate(RANKS)}
+
+
+class RateLimiter:
+    """Shared across worker threads -- caps the aggregate request-issue rate,
+    not a per-thread rate, so concurrency can't multiply our load on NCBI.
+    Same pattern already validated in resources/build_reference_db.py
+    (~4x measured speedup at 4 workers, still safely under NCBI's
+    unauthenticated 3 req/sec cap -- the bottleneck there was per-request
+    latency, not our own throttling, which is exactly what concurrent
+    in-flight requests fixes)."""
+
+    def __init__(self, min_interval):
+        self.min_interval = min_interval
+        self.lock = threading.Lock()
+        self.last = 0.0
+
+    def wait(self):
+        with self.lock:
+            now = time.monotonic()
+            sleep_for = self.last + self.min_interval - now
+            if sleep_for > 0:
+                time.sleep(sleep_for)
+            self.last = time.monotonic()
 
 
 def http_post(url, params, retries=5):
@@ -77,63 +102,81 @@ def save_cache(path, cache):
     path.write_text(json.dumps(cache))
 
 
-def resolve_taxids(accessions, cache, email, tool, api_key, delay):
-    """accession.version -> taxid, via esummary, batched, cached."""
+def _fetch_taxid_batch(batch, email, tool, api_key, limiter):
+    params = {"db": "nuccore", "id": ",".join(batch), "retmode": "json",
+              "email": email, "tool": tool}
+    if api_key:
+        params["api_key"] = api_key
+    limiter.wait()
+    data = json.loads(http_post(f"{EUTILS}/esummary.fcgi", params))
+    result = data.get("result", {})
+    if len(result.get("uids", [])) < len(batch):
+        print(f"    WARNING: requested {len(batch)} accessions, got "
+              f"{len(result.get('uids', []))} back.", file=sys.stderr)
+    out = {}
+    for uid in result.get("uids", []):
+        doc = result[uid]
+        acc = doc.get("accessionversion") or doc.get("caption")
+        taxid = doc.get("taxid")
+        if acc and taxid:
+            out[acc] = taxid
+    return out
+
+
+def resolve_taxids(accessions, cache, email, tool, api_key, limiter, workers):
+    """accession.version -> taxid, via esummary, batched, cached, concurrent."""
     missing = [a for a in accessions if a not in cache]
-    for i in range(0, len(missing), 200):
-        batch = missing[i:i + 200]
-        params = {"db": "nuccore", "id": ",".join(batch), "retmode": "json",
-                   "email": email, "tool": tool}
-        if api_key:
-            params["api_key"] = api_key
-        data = json.loads(http_post(f"{EUTILS}/esummary.fcgi", params))
-        result = data.get("result", {})
-        if len(result.get("uids", [])) < len(batch):
-            print(f"    WARNING: requested {len(batch)} accessions, got "
-                  f"{len(result.get('uids', []))} back.", file=sys.stderr)
-        for uid in result.get("uids", []):
-            doc = result[uid]
-            acc = doc.get("accessionversion") or doc.get("caption")
-            taxid = doc.get("taxid")
-            if acc and taxid:
-                cache[acc] = taxid
-        time.sleep(delay)
+    batches = [missing[i:i + 200] for i in range(0, len(missing), 200)]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+        futures = [ex.submit(_fetch_taxid_batch, b, email, tool, api_key, limiter)
+                   for b in batches]
+        for f in concurrent.futures.as_completed(futures):
+            cache.update(f.result())
     return cache
 
 
-def resolve_lineages(taxids, cache, email, tool, api_key, delay):
-    """taxid -> {rank: name}, via efetch taxonomy XML, batched, cached."""
+def _fetch_lineage_batch(batch, email, tool, api_key, limiter):
+    params = {"db": "taxonomy", "id": ",".join(batch), "retmode": "xml",
+              "email": email, "tool": tool}
+    if api_key:
+        params["api_key"] = api_key
+    limiter.wait()
+    xml_bytes = http_post(f"{EUTILS}/efetch.fcgi", params)
+    root = ET.fromstring(xml_bytes)
+    taxa = root.findall("Taxon")
+    if len(taxa) < len(batch):
+        # Confirmed necessary on a real run: a batch can come back
+        # syntactically valid (no exception) but semantically empty or
+        # partial with no HTTP-level error -- silently continuing here
+        # previously produced a 100%-empty cache with a "successful" exit.
+        print(f"    WARNING: requested {len(batch)} taxids, got {len(taxa)} back. "
+              f"First 500 bytes of response: {xml_bytes[:500]!r}", file=sys.stderr)
+    out = {}
+    for taxon in taxa:
+        tid = taxon.findtext("TaxId")
+        lineage = {}
+        own_rank = taxon.findtext("Rank")
+        own_name = taxon.findtext("ScientificName")
+        if own_rank in RANKS:
+            lineage[own_rank] = own_name
+        for lt in taxon.findall("./LineageEx/Taxon"):
+            rank = lt.findtext("Rank")
+            name = lt.findtext("ScientificName")
+            if rank in RANKS:
+                lineage[rank] = name
+        out[tid] = lineage
+    return out
+
+
+def resolve_lineages(taxids, cache, email, tool, api_key, limiter, workers):
+    """taxid -> {rank: name}, via efetch taxonomy XML, batched, cached, concurrent."""
     missing = [str(t) for t in taxids if str(t) not in cache]
-    for i in range(0, len(missing), 200):
-        batch = missing[i:i + 200]
-        params = {"db": "taxonomy", "id": ",".join(batch), "retmode": "xml",
-                   "email": email, "tool": tool}
-        if api_key:
-            params["api_key"] = api_key
-        xml_bytes = http_post(f"{EUTILS}/efetch.fcgi", params)
-        root = ET.fromstring(xml_bytes)
-        taxa = root.findall("Taxon")
-        if len(taxa) < len(batch):
-            # Confirmed necessary on a real run: a batch can come back
-            # syntactically valid (no exception) but semantically empty or
-            # partial with no HTTP-level error -- silently continuing here
-            # previously produced a 100%-empty cache with a "successful" exit.
-            print(f"    WARNING: requested {len(batch)} taxids, got {len(taxa)} back. "
-                  f"First 500 bytes of response: {xml_bytes[:500]!r}", file=sys.stderr)
-        for taxon in taxa:
-            tid = taxon.findtext("TaxId")
-            lineage = {}
-            own_rank = taxon.findtext("Rank")
-            own_name = taxon.findtext("ScientificName")
-            if own_rank in RANKS:
-                lineage[own_rank] = own_name
-            for lt in taxon.findall("./LineageEx/Taxon"):
-                rank = lt.findtext("Rank")
-                name = lt.findtext("ScientificName")
-                if rank in RANKS:
-                    lineage[rank] = name
-            cache[tid] = lineage
-        time.sleep(delay)
+    batches = [missing[i:i + 200] for i in range(0, len(missing), 200)]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+        futures = [ex.submit(_fetch_lineage_batch, b, email, tool, api_key, limiter)
+                   for b in batches]
+        for f in concurrent.futures.as_completed(futures):
+            cache.update(f.result())
     return cache
 
 
@@ -193,11 +236,21 @@ def main():
     ap.add_argument("--email", required=True)
     ap.add_argument("--tool", default="eDNA_FlowerVisitors_lca")
     ap.add_argument("--api-key", default=None)
-    ap.add_argument("--delay", type=float, default=None)
+    ap.add_argument("--min-interval", type=float, default=None,
+                     help="minimum seconds between request ISSUES, shared across "
+                          "all workers; default 0.4 without an API key (NCBI's 3 "
+                          "req/sec limit), 0.11 with one")
+    ap.add_argument("--workers", type=int, default=4,
+                     help="concurrent NCBI requests in flight (default 4 -- "
+                          "measured as ~4x serial throughput on the reference-DB "
+                          "fetch while staying well under NCBI's cap)")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
-    delay = args.delay if args.delay is not None else (0.11 if args.api_key else 0.4)
+    min_interval = args.min_interval
+    if min_interval is None:
+        min_interval = 0.11 if args.api_key else 0.4
+    limiter = RateLimiter(min_interval)
     args.cache_dir.mkdir(parents=True, exist_ok=True)
     acc_cache_path = args.cache_dir / "accession2taxid.json"
     lin_cache_path = args.cache_dir / "taxid2lineage.json"
@@ -216,12 +269,12 @@ def main():
 
     all_accessions = sorted({sseqid for hits in hits_by_query.values() for sseqid, _ in hits})
     acc_cache = resolve_taxids(all_accessions, acc_cache, args.email, args.tool,
-                                args.api_key, delay)
+                                args.api_key, limiter, args.workers)
     save_cache(acc_cache_path, acc_cache)
 
     all_taxids = sorted({acc_cache[a] for a in all_accessions if a in acc_cache})
     lin_cache = resolve_lineages(all_taxids, lin_cache, args.email, args.tool,
-                                  args.api_key, delay)
+                                  args.api_key, limiter, args.workers)
     save_cache(lin_cache_path, lin_cache)
 
     rows = []

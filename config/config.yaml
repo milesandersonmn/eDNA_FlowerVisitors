@@ -154,6 +154,27 @@ taxonomy:
   max_hits_per_query: 50  # blastn -max_target_seqs: enough for the LCA margin
                            # to see real ties, without pulling every one of a
                            # well-represented species' many redundant records
+  # Tuned for single-barcode dev/prototyping on a 12-core workstation, NOT
+  # the eventual multi-barcode production run -- unlike clustering's
+  # threads:4 (deliberately fixed to leave room for barcode-level job
+  # parallelism across the 90-barcode run, see docs/cluster_polish_
+  # diagnostics.md), blast has no other job competing for cores while only
+  # one barcode is being processed at a time. Dial blast_threads back down
+  # when running many barcodes concurrently in production, same reasoning
+  # as the cluster/polish decision, just not yet needed at this scale.
+  blast_threads: 8        # blastn -num_threads; leaves cores free for
+                           # concurrent lca_assign/gbif_plausibility (network-
+                           # bound, not CPU-bound -- see below) to overlap
+                           # with a running blast job instead of queuing
+                           # behind it.
+  # lca_assign's NCBI E-utilities calls (accession->taxid, taxid->lineage)
+  # are network-bound, not CPU-bound -- concurrent workers behind a SHARED
+  # rate limiter (not per-worker) overlap request latency instead of
+  # serializing behind it, without increasing our actual request RATE to
+  # NCBI. Same pattern already validated on resources/build_reference_db.py
+  # (~4x measured speedup at workers=4, still safely under NCBI's
+  # unauthenticated 3 req/sec cap).
+  ncbi_workers: 4
 
 # --- decontamination ---
 # Noise floor is DERIVED (rule negative_control_noise_floor), not guessed --
