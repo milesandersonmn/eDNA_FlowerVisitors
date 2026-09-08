@@ -34,6 +34,7 @@ Caches name-resolution and occurrence-count lookups to disk
 """
 import argparse
 import csv
+import http.client
 import json
 import sys
 import time
@@ -42,9 +43,21 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+# http.client.RemoteDisconnected (a ConnectionError subclass) is NOT a
+# urllib.error.URLError -- confirmed necessary on a real run: several
+# gbif_plausibility jobs running concurrently (Snakemake, --cores 4) crashed
+# uncaught on "Remote end closed connection without response" on the
+# largest bins specifically, consistent with GBIF dropping connections under
+# combined concurrent load from multiple processes each running their own
+# independent, uncoordinated retry/rate-limit logic.
+RETRYABLE = (urllib.error.URLError, urllib.error.HTTPError, TimeoutError,
+             http.client.HTTPException, ConnectionError, OSError)
+
 GBIF = "https://api.gbif.org/v1"
 CHECKED_RANKS = {"species", "genus"}
-DEMOTE_TO = {"species": "genus", "genus": "family"}
+GBIF_RANK = {"SPECIES": "species", "GENUS": "genus", "FAMILY": "family"}
+RANK_LEVEL = {"family": 0, "genus": 1, "species": 2}
+NEXT_COARSER = {"species": "genus", "genus": "family"}
 
 
 def http_get_json(url, params, retries=5, delay=0.2):
@@ -57,7 +70,7 @@ def http_get_json(url, params, retries=5, delay=0.2):
                 data = json.loads(resp.read())
             time.sleep(delay)
             return data
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError) as e:
+        except RETRYABLE as e:
             last_err = e
             wait = 2 ** (attempt + 1)
             print(f"    request failed ({e}), retrying in {wait}s...", file=sys.stderr)
@@ -82,6 +95,7 @@ def resolve_name(name, cache):
         "canonicalName": data.get("canonicalName"),
         "matchType": data.get("matchType", "NONE"),
         "confidence": data.get("confidence", 0),
+        "rank": data.get("rank"),  # GBIF's rank for the match itself -- see classify()
         "genus": data.get("genus"),
         "genusKey": data.get("genusKey"),
         "family": data.get("family"),
@@ -108,23 +122,43 @@ def classify(rank, taxon, country, name_cache, occ_cache):
     if match["matchType"] in ("NONE", None) or match["usageKey"] is None:
         return rank, taxon, "name_unresolved", ""
 
-    count = occurrence_count(match["usageKey"], country, occ_cache)
-    if count > 0:
-        return rank, match["canonicalName"] or taxon, "range_plausible", count
+    # GBIF's own match can land at a rank COARSER than what we asked about
+    # (matchType HIGHERRANK) -- confirmed on a real case: querying
+    # "Cecidomyiidae sp." (a bare, genus-less placeholder) returns the FAMILY
+    # Cecidomyiidae, not a species. Blindly trusting the input `rank` here
+    # produced reported_rank="species" next to a family name -- a real bug,
+    # not a hypothetical. Start the check from whichever is COARSER: what the
+    # LCA call claimed, or what GBIF's match actually resolved to. (Never
+    # the other direction -- an LCA call is also never pushed FINER than its
+    # own rank just because the name happens to match a species record.)
+    matched_rank = GBIF_RANK.get((match.get("rank") or "").upper())
+    if matched_rank is None:
+        # matched at order-or-coarser -- too broad to be a useful identification.
+        return rank, taxon, "name_unresolved", ""
+    current = matched_rank if RANK_LEVEL[matched_rank] < RANK_LEVEL[rank] else rank
 
-    # Implausible at this rank -- try one rank coarser using data already in `match`.
-    demote_rank = DEMOTE_TO.get(rank)
-    if demote_rank == "genus" and match["genusKey"]:
-        genus_count = occurrence_count(match["genusKey"], country, occ_cache)
-        if genus_count > 0:
-            return "genus", match["genus"], "demoted_to_genus", genus_count
-        # genus also fails -- fall through to family, same as a genus-rank call would
-        if match["familyKey"]:
-            return "family", match["family"], "demoted_to_family", ""
-    elif demote_rank == "family" and match["familyKey"]:
-        return "family", match["family"], "demoted_to_family", ""
+    usage_key_by_rank = {"species": match["usageKey"], "genus": match["genusKey"],
+                          "family": match["familyKey"]}
+    name_by_rank = {"species": match["canonicalName"], "genus": match["genus"],
+                     "family": match["family"]}
 
-    return rank, taxon, "range_implausible", count
+    while current is not None:
+        usage_key = usage_key_by_rank.get(current)
+        if usage_key is None:
+            current = NEXT_COARSER.get(current)
+            continue
+        if current == "family":
+            # Family-or-coarser is too broad for a country-occurrence check to
+            # be informative -- same reasoning CHECKED_RANKS applies elsewhere.
+            status = "range_plausible" if current == rank else "demoted_to_family"
+            return current, name_by_rank[current], status, ""
+        count = occurrence_count(usage_key, country, occ_cache)
+        if count > 0:
+            status = "range_plausible" if current == rank else f"demoted_to_{current}"
+            return current, name_by_rank[current], status, count
+        current = NEXT_COARSER.get(current)
+
+    return rank, taxon, "range_implausible", 0
 
 
 def main():

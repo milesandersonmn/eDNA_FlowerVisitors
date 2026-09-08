@@ -33,6 +33,7 @@ barcodes don't re-query the same accession or taxid twice.
 """
 import argparse
 import concurrent.futures
+import http.client
 import json
 import re
 import sys
@@ -44,6 +45,14 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 from pathlib import Path
+
+# http.client.RemoteDisconnected (a ConnectionError subclass) is NOT a
+# urllib.error.URLError -- confirmed necessary on a real run of the sibling
+# gbif_check.py, same http pattern: concurrent processes hitting a service
+# simultaneously can get a connection dropped rather than a clean HTTP
+# error, and that wasn't being retried.
+RETRYABLE = (urllib.error.URLError, urllib.error.HTTPError, TimeoutError,
+             http.client.HTTPException, ConnectionError, OSError)
 
 EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 RANKS = ["superkingdom", "kingdom", "phylum", "class", "order", "family", "genus", "species"]
@@ -86,7 +95,7 @@ def http_post(url, params, retries=5):
         try:
             with urllib.request.urlopen(url, data=data, timeout=60) as resp:
                 return resp.read()
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError) as e:
+        except RETRYABLE as e:
             last_err = e
             wait = 2 ** (attempt + 1)
             print(f"    request failed ({e}), retrying in {wait}s...", file=sys.stderr)
