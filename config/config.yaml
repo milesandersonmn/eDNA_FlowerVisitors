@@ -124,21 +124,15 @@ amplicons:
 # use_gpu: keep false for dev (this workstation has a GPU but it isn't to be
 # used for this project); set true on BLACKBOX once this workflow is
 # validated CPU-only -- BLACKBOX has a GPU worth using for medaka there.
-# medaka_model: TODO, depends on resolving basecalling.model below (SUP vs
-# fast is still unconfirmed for barcode_71 -- see docs/demux_diagnostics.md).
+# medaka_model is now resolved PER BARCODE from its own read headers (see
+# basecalling.medaka_model_by_basecall_model below) -- confirmed necessary
+# on real data: barcode16 (a suspected mock community) was basecalled with
+# a different model (SUP, v4.3.0) than barcode_71/53/79/86 (fast, v5.0.0),
+# from a separate, earlier sequencing run. A single global medaka_model
+# would have silently applied the wrong model to barcode16.
 polish:
   min_reads: 3
   use_gpu: false
-  # r1041_e82_400bps_fast_g632: best available match for the *fast* model.
-  # basecall_model_version_id in barcode_71's own read headers says
-  # dna_r10.4.1_e8.2_400bps_fast@v5.0.0 -- trusting that machine-recorded,
-  # per-read provenance over LMU's verbal claim of SUP (see
-  # basecalling.model below and the check_basecall_model rule, which
-  # verifies this against each barcode's actual reads before polishing).
-  # medaka has no versioned (v4.x/v5.x) "fast" model at all, only the
-  # older unversioned g615/g632 tags -- g632 is the more current of the
-  # two, but this is an approximation, not an exact match.
-  medaka_model: "r1041_e82_400bps_fast_g632"
 
 # --- taxonomy ---
 taxonomy:
@@ -203,11 +197,26 @@ ncbi:
 
 # --- basecalling provenance (fill from Phase 1) ---
 basecalling:
-  # From barcode_71's own read headers (basecall_model_version_id), not LMU's
-  # verbal claim of SUP -- see docs/demux_diagnostics.md and the
-  # check_basecall_model rule, which verifies this against each barcode's
-  # actual reads before polishing runs (LMU could be right for OTHER
-  # barcodes; this is checked per-barcode, not assumed globally).
-  model: "dna_r10.4.1_e8.2_400bps_fast@v5.0.0"
   chemistry: "R10.4.1"
   kit: "SQK-NBD114-96"
+  # Maps each ACTUAL basecall_model_version_id (verified per-barcode from
+  # its own read headers by check_basecall_model.py, never assumed) to the
+  # matching medaka consensus model. Confirmed necessary on real data, not
+  # hypothetical: barcode_71/53/79/86 (one sequencing run,
+  # 20250910_DNA_Schaefer_Annalena_69plex) were all basecalled with "fast"
+  # v5.0.0, but barcode16 (a separate, earlier run, suspected mock
+  # community) used "sup" v4.3.0 -- a single global medaka_model would have
+  # silently applied the wrong one to barcode16. check_basecall_model.py
+  # fails loudly (unlike before, not just on mismatch but on any model
+  # NOT in this map) rather than guessing a medaka model for an unseen
+  # basecall model version.
+  medaka_model_by_basecall_model:
+    # No versioned (v4.x/v5.x) "fast" medaka model exists at all, only the
+    # older unversioned g615/g632 tags (checked directly: `medaka tools
+    # list_models`) -- g632 is the more current of the two, but this
+    # remains an approximation, not an exact match, unlike the sup case
+    # below.
+    "dna_r10.4.1_e8.2_400bps_fast@v5.0.0": "r1041_e82_400bps_fast_g632"
+    # Exact match confirmed directly (`medaka tools list_models`) -- also
+    # medaka's own default consensus model.
+    "dna_r10.4.1_e8.2_400bps_sup@v4.3.0": "r1041_e82_400bps_sup_v4.3.0"

@@ -1,4 +1,8 @@
 barcode	sample_id	site	country	plant_species	primer_set	notes
 01	AB56	Berchtesgaden	Germany	Crepis_paludosa	HymCOI_LepR1	example row — replace
 02	AB57	Berchtesgaden	Germany	Clinopodium_nepeta	HymCOI_LepR1	example row — replace
-71	TODO	TODO	Madagascar	TODO	TODO	Phase 2 prototype barcode; country confirmed directly by user (2026-09-07), rest of row not yet filled in
+71	TODO	TODO	Germany	TODO	TODO	Phase 2 prototype barcode; country corrected by user (2026-10-05) from an earlier, wrong Madagascar assumption (2026-09-07) -- rest of row not yet filled in
+16	TODO	TODO	Germany	TODO	TODO	Suspected mock community (3 species), per user (2026-10-05), not yet confirmed. On Biodiv_Stud drive as barcode16.fastq (uncompressed, 460KB -- much older/smaller than 53/79/86, consistent with being a separate control rather than a field sample)
+53	TODO	TODO	Germany	TODO	TODO	New barcode from Biodiv_Stud drive (2026-10-05), 2,591,520 reads. Same sequencing run as barcode_71 not yet confirmed. Rest of row not yet filled in
+79	TODO	TODO	Germany	TODO	TODO	New barcode from Biodiv_Stud drive (2026-10-05), 3,004,996 reads. Same sequencing run as barcode_71 not yet confirmed. Rest of row not yet filled in
+86	TODO	TODO	Germany	TODO	TODO	New barcode from Biodiv_Stud drive (2026-10-05), 2,868,949 reads. Same sequencing run as barcode_71 not yet confirmed. Rest of row not yet filled in

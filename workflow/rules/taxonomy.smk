@@ -130,8 +130,19 @@ rule gbif_plausibility:
     Fails loudly (KeyError, via the samples.loc lookup) if the barcode isn't
     in samples.tsv or its country isn't in config["country_iso"] -- correct
     behavior: don't silently skip the plausibility check just because
-    metadata is missing, surface it instead. Only barcode 71 (Madagascar,
-    confirmed directly) has a real row right now.
+    metadata is missing, surface it instead.
+
+    GOTCHA, confirmed the hard way: barcode_71's country was wrongly
+    recorded as Madagascar from 2026-09-07 to 2026-10-05 (an unverified
+    verbal claim, never written to samples.tsv as checkable fact until it
+    was too late) -- every gbif_plausibility run for barcode_71 in that
+    window used country=MG instead of the correct DE, producing wrong
+    demotions (e.g. Eupithecia distinctaria: 0 occurrence records in MG,
+    52 in DE -- the flagship "wrong congener" example was itself an
+    artifact of the wrong country, not a real reference-DB gap). Re-run
+    gbif_plausibility for barcode_71 after any samples.tsv country
+    correction -- blast/lca_assign outputs are unaffected and don't need
+    to be redone, only this step depends on country.
     """
     input:
         taxonomy="results/taxonomy/{barcode}/{amplicon}.tsv",

@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""Verify a barcode's actual basecall model matches config["basecalling"]["model"].
+"""Verify a barcode's basecall model and write it to the output marker file
+so rule polish can resolve the right medaka model per barcode.
 
 Exists because barcode_71's own read headers (basecall_model_version_id=)
 disagreed with what LMU verbally reported (fast vs SUP) -- see
-docs/demux_diagnostics.md. config.yaml now trusts the header-recorded value,
-but that's confirmed for barcode_71 specifically; other barcodes could
-plausibly have been basecalled in a different run/session with a different
-model. This check catches that per-barcode rather than silently assuming
-the config default holds for every barcode in a 90-barcode production run.
+docs/demux_diagnostics.md. Extended because barcode16 (a separate, earlier
+sequencing run) turned out to use a DIFFERENT basecall model (SUP v4.3.0)
+than barcode_71/53/79/86 (fast v5.0.0) -- a single global expected model
+would have either rejected barcode16 outright or, worse, silently let the
+wrong medaka model through if the check were relaxed instead of made
+per-barcode.
 
-Fails loudly (nonzero exit) on any mismatch or missing tag -- a human
-should decide how to handle a barcode that doesn't match the configured
-model (different medaka model, or config needs a per-barcode override),
-not have it silently proceed with a mismatched model.
+Fails loudly (nonzero exit) if a barcode's reads report NO basecall model,
+MULTIPLE different ones (inconsistent provenance within one file), or a
+model that isn't in config.basecalling.medaka_model_by_basecall_model --
+a human should add the right medaka model mapping for a newly-seen
+basecall model, not have this guess one.
 """
 import argparse
 import gzip
@@ -23,11 +26,17 @@ import sys
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--fastq", required=True)
-    ap.add_argument("--expected-model", required=True)
+    ap.add_argument("--known-models", required=True,
+                     help="comma-separated basecall_model_version_id values this "
+                          "project has a medaka mapping for (config.basecalling."
+                          "medaka_model_by_basecall_model keys)")
     ap.add_argument("--n-reads", type=int, default=100,
                      help="how many read headers to check (default: 100)")
-    ap.add_argument("--out", required=True, help="marker file written on success")
+    ap.add_argument("--out", required=True, help="marker file: writes the "
+                     "confirmed basecall_model_version_id on success")
     args = ap.parse_args()
+
+    known_models = set(args.known_models.split(","))
 
     opener = gzip.open if args.fastq.endswith(".gz") else open
     seen_models = set()
@@ -48,20 +57,24 @@ def main():
                   f"read headers of {args.fastq} -- can't verify basecalling "
                   f"provenance. Check the read headers manually before proceeding.")
 
-    if seen_models != {args.expected_model}:
+    if len(seen_models) > 1:
+        sys.exit(f"Inconsistent basecall_model_version_id within {args.fastq}: "
+                  f"{', '.join(sorted(seen_models))} -- this barcode's reads don't "
+                  f"all agree on a basecall model, investigate before polishing.")
+
+    model = seen_models.pop()
+    if model not in known_models:
         sys.exit(
-            f"Basecall model mismatch for {args.fastq}.\n"
-            f"  config.yaml basecalling.model: {args.expected_model}\n"
-            f"  actually found in read headers: {', '.join(sorted(seen_models))}\n"
-            f"This barcode's medaka model choice (config polish.medaka_model) "
-            f"was set assuming the configured model -- verify which is correct "
-            f"for THIS barcode before running polish, don't assume the global "
-            f"config default holds for every barcode."
+            f"Basecall model {model!r} for {args.fastq} has no medaka mapping.\n"
+            f"  known models (config.basecalling.medaka_model_by_basecall_model): "
+            f"{', '.join(sorted(known_models))}\n"
+            f"Add this basecall model's matching medaka model to config.yaml before "
+            f"running polish -- don't assume an existing mapping applies."
         )
 
     with open(args.out, "w") as f:
-        f.write(f"OK: {n_checked} reads checked, all report {args.expected_model}\n")
-    print(f"Basecall model confirmed: {args.expected_model} ({n_checked} reads checked)",
+        f.write(model)
+    print(f"Basecall model confirmed: {model} ({n_checked} reads checked)",
           file=sys.stderr)
 
 

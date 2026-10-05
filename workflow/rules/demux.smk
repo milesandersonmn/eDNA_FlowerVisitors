@@ -64,24 +64,28 @@ def _linked_adapters():
 
 
 rule check_basecall_model:
-    """Verify a barcode's actual basecall model matches config["basecalling"]["model"].
+    """Verify a barcode's actual basecall model, and record it so rule polish
+    can resolve the matching medaka model per barcode (see
+    config["basecalling"]["medaka_model_by_basecall_model"]).
     Gates the whole per-barcode pipeline as early as possible -- barcode_71's
     own reads disagreed with LMU's verbal SUP claim (see
-    docs/demux_diagnostics.md); other barcodes could plausibly have been
-    basecalled differently. Fails loudly on mismatch rather than silently
-    assuming the config default holds for every barcode."""
+    docs/demux_diagnostics.md), and barcode16 (a separate, earlier run) turned
+    out to use a different basecall model entirely (SUP v4.3.0, not fast
+    v5.0.0) -- confirmed real, not a hypothetical edge case. Fails loudly on
+    any unrecognized or inconsistent model rather than silently assuming one
+    barcode's basecalling matches another's."""
     input:
         reads="resources/reads/{barcode}.fastq.gz",
         script="workflow/scripts/check_basecall_model.py",
     output:
         "results/logs/basecall_check/{barcode}.ok",
     params:
-        expected=config["basecalling"]["model"],
+        known_models=",".join(config["basecalling"]["medaka_model_by_basecall_model"]),
     shell:
         r"""
         python workflow/scripts/check_basecall_model.py \
             --fastq {input.reads} \
-            --expected-model "{params.expected}" \
+            --known-models "{params.known_models}" \
             --out {output}
         """
 
