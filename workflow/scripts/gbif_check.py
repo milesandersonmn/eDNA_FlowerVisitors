@@ -34,6 +34,7 @@ Caches name-resolution and occurrence-count lookups to disk
 """
 import argparse
 import csv
+import fcntl
 import http.client
 import json
 import sys
@@ -83,7 +84,34 @@ def load_cache(path):
 
 
 def save_cache(path, cache):
-    path.write_text(json.dumps(cache))
+    # Atomic write (temp file + rename) -- a concurrent reader either sees
+    # the complete old file or the complete new one, never a truncated one
+    # mid-write. Same fix applied to lca.py's sibling caches after a real
+    # crash there (JSONDecodeError reading a cache another process was
+    # mid-write on) -- fixing proactively here rather than waiting to hit
+    # the same race, since the pattern is identical.
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    tmp_path.write_text(json.dumps(cache))
+    tmp_path.replace(path)
+
+
+class CacheLock:
+    """Exclusive lock spanning a cache file's full load-use-save cycle --
+    see lca.py's CacheLock for the real crash this prevents. Held for both
+    caches together here since gbif_check.py's classify() uses both the
+    name and occurrence caches together per-row, not in separable phases
+    the way lca.py's accession/taxid resolution is."""
+    def __init__(self, cache_path):
+        self.lock_path = Path(str(cache_path) + ".lock")
+
+    def __enter__(self):
+        self.fh = open(self.lock_path, "w")
+        fcntl.flock(self.fh, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *exc_info):
+        fcntl.flock(self.fh, fcntl.LOCK_UN)
+        self.fh.close()
 
 
 def resolve_name(name, cache):
@@ -174,32 +202,34 @@ def main():
     args.cache_dir.mkdir(parents=True, exist_ok=True)
     name_cache_path = args.cache_dir / "name_resolution.json"
     occ_cache_path = args.cache_dir / "occurrence_counts.json"
-    name_cache = load_cache(name_cache_path)
-    occ_cache = load_cache(occ_cache_path)
 
     rows_out = []
-    with open(args.taxonomy_tsv) as fh:
-        reader = csv.DictReader(fh, delimiter="\t")
-        for row in reader:
-            rank, taxon = row["rank"], row["taxon"]
-            if rank not in CHECKED_RANKS or not taxon:
-                row["reported_rank"] = rank
-                row["resolved_taxon"] = taxon
-                row["gbif_status"] = "not_checked"
-                row["gbif_occurrence_count"] = ""
+    with CacheLock(name_cache_path), CacheLock(occ_cache_path):
+        name_cache = load_cache(name_cache_path)
+        occ_cache = load_cache(occ_cache_path)
+
+        with open(args.taxonomy_tsv) as fh:
+            reader = csv.DictReader(fh, delimiter="\t")
+            for row in reader:
+                rank, taxon = row["rank"], row["taxon"]
+                if rank not in CHECKED_RANKS or not taxon:
+                    row["reported_rank"] = rank
+                    row["resolved_taxon"] = taxon
+                    row["gbif_status"] = "not_checked"
+                    row["gbif_occurrence_count"] = ""
+                    rows_out.append(row)
+                    continue
+
+                reported_rank, resolved_taxon, status, count = classify(
+                    rank, taxon, args.country, name_cache, occ_cache)
+                row["reported_rank"] = reported_rank
+                row["resolved_taxon"] = resolved_taxon
+                row["gbif_status"] = status
+                row["gbif_occurrence_count"] = count
                 rows_out.append(row)
-                continue
 
-            reported_rank, resolved_taxon, status, count = classify(
-                rank, taxon, args.country, name_cache, occ_cache)
-            row["reported_rank"] = reported_rank
-            row["resolved_taxon"] = resolved_taxon
-            row["gbif_status"] = status
-            row["gbif_occurrence_count"] = count
-            rows_out.append(row)
-
-    save_cache(name_cache_path, name_cache)
-    save_cache(occ_cache_path, occ_cache)
+        save_cache(name_cache_path, name_cache)
+        save_cache(occ_cache_path, occ_cache)
 
     fieldnames = ["otu", "rank", "taxon", "best_identity", "n_hits_in_margin",
                   "reported_rank", "resolved_taxon", "gbif_status", "gbif_occurrence_count"]

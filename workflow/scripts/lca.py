@@ -33,6 +33,7 @@ barcodes don't re-query the same accession or taxid twice.
 """
 import argparse
 import concurrent.futures
+import fcntl
 import http.client
 import json
 import re
@@ -108,7 +109,39 @@ def load_cache(path):
 
 
 def save_cache(path, cache):
-    path.write_text(json.dumps(cache))
+    # Atomic write (temp file + rename, which POSIX guarantees is atomic) --
+    # a concurrent reader either sees the complete old file or the complete
+    # new one, never a truncated one mid-write.
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    tmp_path.write_text(json.dumps(cache))
+    tmp_path.replace(path)
+
+
+class CacheLock:
+    """Exclusive lock spanning one cache file's full load-resolve-save cycle.
+
+    Confirmed necessary on a real run: multiple lca_assign jobs for the mock
+    community (small, fast, enough overlap under --cores 6 to actually
+    race) hit the shared taxonomy cache concurrently. Atomic writes alone
+    stop a reader from ever seeing a truncated file (that was the crash:
+    JSONDecodeError on an empty read), but two writers could still race to
+    read-modify-write and silently drop each other's newly-resolved
+    entries. This serializes the whole cycle per cache file instead --
+    cheap, since these jobs are already bottlenecked on the NCBI rate
+    limit, not on compute, so waiting for another job's cache turn costs
+    little beyond what the rate limit already enforces.
+    """
+    def __init__(self, cache_path):
+        self.lock_path = Path(str(cache_path) + ".lock")
+
+    def __enter__(self):
+        self.fh = open(self.lock_path, "w")
+        fcntl.flock(self.fh, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *exc_info):
+        fcntl.flock(self.fh, fcntl.LOCK_UN)
+        self.fh.close()
 
 
 def _fetch_taxid_batch(batch, email, tool, api_key, limiter):
@@ -263,8 +296,6 @@ def main():
     args.cache_dir.mkdir(parents=True, exist_ok=True)
     acc_cache_path = args.cache_dir / "accession2taxid.json"
     lin_cache_path = args.cache_dir / "taxid2lineage.json"
-    acc_cache = load_cache(acc_cache_path)
-    lin_cache = load_cache(lin_cache_path)
 
     hits_by_query = defaultdict(list)
     with open(args.blast_tsv) as fh:
@@ -277,14 +308,18 @@ def main():
             hits_by_query[qseqid].append((clean_sseqid(sseqid), float(pident)))
 
     all_accessions = sorted({sseqid for hits in hits_by_query.values() for sseqid, _ in hits})
-    acc_cache = resolve_taxids(all_accessions, acc_cache, args.email, args.tool,
-                                args.api_key, limiter, args.workers)
-    save_cache(acc_cache_path, acc_cache)
+    with CacheLock(acc_cache_path):
+        acc_cache = load_cache(acc_cache_path)
+        acc_cache = resolve_taxids(all_accessions, acc_cache, args.email, args.tool,
+                                    args.api_key, limiter, args.workers)
+        save_cache(acc_cache_path, acc_cache)
 
     all_taxids = sorted({acc_cache[a] for a in all_accessions if a in acc_cache})
-    lin_cache = resolve_lineages(all_taxids, lin_cache, args.email, args.tool,
-                                  args.api_key, limiter, args.workers)
-    save_cache(lin_cache_path, lin_cache)
+    with CacheLock(lin_cache_path):
+        lin_cache = load_cache(lin_cache_path)
+        lin_cache = resolve_lineages(all_taxids, lin_cache, args.email, args.tool,
+                                      args.api_key, limiter, args.workers)
+        save_cache(lin_cache_path, lin_cache)
 
     rows = []
     for qseqid, hits in hits_by_query.items():
