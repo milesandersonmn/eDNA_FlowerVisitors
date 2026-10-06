@@ -16,6 +16,17 @@ MULTIPLE different ones (inconsistent provenance within one file), or a
 model that isn't in config.basecalling.medaka_model_by_basecall_model --
 a human should add the right medaka model mapping for a newly-seen
 basecall model, not have this guess one.
+
+Extended again for the new mock community data: its reads use a THIRD,
+structurally different header format from a newer Dorado version -- SAM-
+style tags (RG:Z:, st:Z:, etc.) instead of the old key=value
+`basecall_model_version_id=...` style, with the model string embedded
+inside the RG tag (`RG:Z:{run_uuid}_{model}_{barcode_name}`), and revealing
+a THIRD distinct basecall model (hac@v5.2.0, not the fast/sup versions
+seen so far). Matching the model string's own pattern directly (rather
+than two separate format-specific regexes for "the old style" and "the
+new style") is robust to both, and to whatever a fourth format turns out
+to look like.
 """
 import argparse
 import gzip
@@ -47,9 +58,13 @@ def main():
                 continue
             if n_checked >= args.n_reads:
                 break
-            m = re.search(r"basecall_model_version_id=(\S+)", line)
+            # Matches the model string's own shape directly (works whether
+            # it's a key=value pair, old format, or embedded inside another
+            # tag like RG:Z:..., new format), rather than two separate
+            # format-specific patterns.
+            m = re.search(r"dna_r\d+\.\d+\.\d+_e\d+\.\d+_\d+bps_\w+@v[\d.]+", line)
             if m:
-                seen_models.add(m.group(1))
+                seen_models.add(m.group(0))
             n_checked += 1
 
     if not seen_models:

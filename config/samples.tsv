@@ -2,7 +2,17 @@ barcode	sample_id	site	country	plant_species	primer_set	notes
 01	AB56	Berchtesgaden	Germany	Crepis_paludosa	HymCOI_LepR1	example row — replace
 02	AB57	Berchtesgaden	Germany	Clinopodium_nepeta	HymCOI_LepR1	example row — replace
 71	TODO	TODO	Germany	TODO	TODO	Phase 2 prototype barcode; country corrected by user (2026-10-05) from an earlier, wrong Madagascar assumption (2026-09-07) -- rest of row not yet filled in
-16	TODO	TODO	Germany	TODO	TODO	Suspected mock community (3 species), per user (2026-10-05), not yet confirmed. On Biodiv_Stud drive as barcode16.fastq (uncompressed, 460KB -- much older/smaller than 53/79/86, consistent with being a separate control rather than a field sample)
+16	TODO	TODO	Germany	TODO	TODO	NOT the mock community -- revised 2026-10-05: direct BLAST against our reference DB shows 58.5% of reads are Eupithecia distinctaria, an exact match to the thesis's "Test of Newly Designed Primers" section (genomic extracts of Bombus lucorum, Poecilobothrus nobilitatus, Pieris rapa, tested with Wild_Maja_F/R and Puck_F/R primers, not in our panel). Real identity still otherwise unconfirmed.
 53	TODO	TODO	Germany	TODO	TODO	New barcode from Biodiv_Stud drive (2026-10-05), 2,591,520 reads. Same sequencing run as barcode_71 not yet confirmed. Rest of row not yet filled in
 79	TODO	TODO	Germany	TODO	TODO	New barcode from Biodiv_Stud drive (2026-10-05), 3,004,996 reads. Same sequencing run as barcode_71 not yet confirmed. Rest of row not yet filled in
 86	TODO	TODO	Germany	TODO	TODO	New barcode from Biodiv_Stud drive (2026-10-05), 2,868,949 reads. Same sequencing run as barcode_71 not yet confirmed. Rest of row not yet filled in
+mock01	TODO	synthetic (mock community)	N/A	N/A	TODO	10 replicate barcodes (mock01-10), 20 known species total, per user (2026-10-06). From DATA drive, fastq_pass/barcode01-10 (renamed to avoid colliding with any real field-sample barcode reusing 01-10 from a different run). Basecalled HAC v5.2.0 -- a third, newly-seen model (see config.basecalling). country=N/A deliberately: a lab-constructed mock community has no collection site, gbif_plausibility's range check doesn't apply to it.
+mock02	TODO	synthetic (mock community)	N/A	N/A	TODO	See mock01 note.
+mock03	TODO	synthetic (mock community)	N/A	N/A	TODO	See mock01 note.
+mock04	TODO	synthetic (mock community)	N/A	N/A	TODO	See mock01 note.
+mock05	TODO	synthetic (mock community)	N/A	N/A	TODO	See mock01 note.
+mock06	TODO	synthetic (mock community)	N/A	N/A	TODO	See mock01 note.
+mock07	TODO	synthetic (mock community)	N/A	N/A	TODO	See mock01 note.
+mock08	TODO	synthetic (mock community)	N/A	N/A	TODO	See mock01 note.
+mock09	TODO	synthetic (mock community)	N/A	N/A	TODO	See mock01 note.
+mock10	TODO	synthetic (mock community)	N/A	N/A	TODO	See mock01 note.
