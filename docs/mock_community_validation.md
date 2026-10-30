@@ -119,11 +119,29 @@ rolled approximation), not inferred: every one of these reads gets
 cutadapt's own `-1` (no adapter found) verdict. Same mechanism already
 characterized for `barcode16` earlier in this project (a different,
 non-standard primer set -- `Wild_Maja_F/R`, `Puck_F/R` -- used for that
-tube's PCR, not present in `config/primers.fasta`). Most likely
-explanation here: these three tubes' PCRs used a different primer
-combination than the main panel, not a sensitivity failure in this
-pipeline. Needs the colleague to confirm which primers were actually used
-for these three tubes to close out definitively.
+tube's PCR, not present in `config/primers.fasta`).
+
+Not simply a wrong-gene mismatch -- checked the BLAST subject annotation
+(gene name, carried in the reference DB's NCBI header text) directly
+rather than assume. Two of the three hit the right gene almost
+exclusively: *Anthophora plumipes* (1,016/1,033 reads COI, 17 16S),
+*Leptoglossus occidentalis* (34/34 COI). *Andrena flavipes* is genuinely
+split, 92 COI vs. 110 16S -- whatever happened in that tube amplified
+both genes, not one. For the 110 *Andrena flavipes* 16S-hit reads,
+checked directly against this project's actual 16S primer pair
+(`InsF`/`InsR`, the `Ins_16S` amplicon): zero of 110 contain even a loose
+match to either primer, in either orientation -- not a borderline
+overlap-threshold case, the primer sequence is absent from these reads
+entirely. Consistent with that, these reads run 197-277 bp, outside the
+`Ins_16S` amplicon's 120-180 bp expected window -- a longer stretch of 16S
+than `InsF`/`InsR` produce. So the precise finding: these three tubes
+amplified the right gene(s) (mostly COI, one partly 16S) but with a
+different, non-overlapping primer pair/region than any of the 8 in
+`config/primers.fasta`, not a foreign-gene or pipeline problem. Most
+likely explanation remains that these three tubes' PCRs used a different
+primer combination than the main panel. Needs the colleague to confirm
+which primers were actually used for these three tubes to close out
+definitively.
 
 *Halictus sexcinctus* is the one genuine true negative in this group --
 zero raw reads, consistent with a real pooling/input absence rather than
