@@ -236,7 +236,14 @@ def rank_ceiling(best_identity, species_identity, genus_identity):
         return "species"
     if best_identity >= genus_identity:
         return "genus"
-    return None
+    # Below even genus_identity: family-or-coarser only (per module docstring).
+    # NOT None -- coarser() treats None as "unrestricted," which silently let
+    # low-identity hits through at whatever rank the margin happened to agree
+    # on (confirmed on real data: 253/616 sub-genus-identity OTUs in the mock
+    # community alone were still being called all the way to species, down to
+    # 78.6% identity). "family" is a real RANK_ORDER entry, so coarser()
+    # correctly caps instead of waiving the restriction.
+    return "family"
 
 
 _SSEQID_RE = re.compile(r"^[a-z]{2,4}\|([^|]+)\|?$")
