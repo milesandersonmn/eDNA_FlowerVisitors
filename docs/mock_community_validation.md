@@ -215,38 +215,66 @@ anything primer- or pipeline-related.
 
 ## What this means for calibration
 
-The ceiling fix changes this conclusion substantially from earlier
-drafts. The original headline example -- *Lucanus cervus* at 1 read in
-some replicates vs. *Lasioglossum calceatum* at 7 reads, used to argue
-read count alone can't separate signal from noise -- doesn't hold up:
-*Lucanus cervus*'s weakest instances were themselves partly a symptom of
-the ceiling bug, and *Lasioglossum calceatum* turned out not to be
-contamination in this dataset at all (see above). With the fix in place,
-at the species/genus level, read count now separates fairly cleanly on
-this data: the weakest surviving true positive (*Bombus pascuorum*,
-13 reads in its weakest replicate) sits comfortably above the one
-remaining unexplained case.
+The ceiling fix cleaned up the bulk of the picture (79 taxa to 19), and
+that part is real progress: abundance + the (now-correct) identity
+ceiling + GBIF plausibility together separate clear noise from clear
+signal well for most of this dataset.
 
-That one remaining case is a genuinely different problem, not a count or
-identity-threshold question. *Seladonia leucahenea* (1/10, 1 read) sits
-at 99.3% identity -- higher than several confirmed true positives -- on
-the strength of a **single** BLAST hit (`n_hits_in_margin: 1`). With only
-one hit, there's nothing for it to disagree with, so LCA trivially
-"agrees with itself" and the identity ceiling has nothing to restrict,
-regardless of how `genus_identity`/`species_identity` are tuned. This is
-the exact alphabetical-tie-adjacent risk CLAUDE.md already named this
-species for. A minimum-hit-count requirement (independent of identity)
-would be the right lever for this specific failure mode -- not yet
-implemented.
+But there's an edge the fix doesn't touch, and it's worth being precise
+about rather than claiming more than the data supports. Checking every
+signal available -- read abundance, best-hit identity, number of hits
+within the LCA margin, and presence across more than one amplicon bin
+within a barcode -- against the three lowest-abundance real-or-uncertain
+calls in this dataset:
 
-`config.clustering.min_cluster_size` should still not be treated as the
-whole decontamination story -- replicate consistency (where replication
-exists) and the dedicated negative control (for unreplicated field
-samples) remain the right complementary signals -- but the specific
-evidence for "count alone fails" needs to be re-derived now that its
-original example turned out to be partly an artifact. Family-level
-detections (*Lucanus cervus*-style) are a new wrinkle: real signal that
-current rank-scoped tools (`replicate_consistency.py`) don't see at all.
+| taxon | reads | identity | hits in margin | bins |
+|---|---:|---:|---:|---:|
+| *Cetonia aurata* (confirmed real ingredient) | 1 | 97.5% | 7 | 1 |
+| *Megachile pilidens* (confirmed real ingredient) | 1 | 99.7% | 33 | 1 |
+| *Seladonia leucahenea* (not in the known composition) | 1 | 99.3% | 1 | 1 |
+
+Two confirmed real detections and one unconfirmed one are **statistically
+indistinguishable** on every signal checked. *Seladonia leucahenea* only
+looks suspicious in isolation because CLAUDE.md already names it as a
+known alphabetical-tie-adjacent risk, not because any metric here flags
+it over the other two. This is the actual, demonstrated limit of trying
+to build a field-usable threshold from sequence-level statistics alone:
+at the single-read end, there is no abundance/identity/hit-count/bin-count
+combination that resolves real-rare-detection from noise-that-happens-to-
+look-clean. *Cetonia*/*Megachile* are only known to be real because
+independent ground truth says so -- a field sample has no equivalent.
+
+**Built accordingly**: `workflow/scripts/confidence_tier.py` (+ `rule
+confidence_tier`) flags rather than filters, for exactly this reason. It
+combines read abundance (`config.confidence.min_reads_high`, provisional
+default 5 -- not validated against a real negative control, calibrated by
+eye against this dataset) with GBIF range plausibility, and marks each
+OTU `high`/`low` confidence with a visible reason, never silently
+dropping or silently trusting a call. Run against this mock community at
+the default floor, it correctly flags all three rows above as `low`
+confidence (`below_read_floor`) -- which is the honest outcome: it
+doesn't claim to know *Cetonia*/*Megachile* are real and *Seladonia*
+isn't, it flags all three as needing independent corroboration, because
+none of them can be resolved from this evidence alone.
+
+This is deliberately NOT a substitute for `rule decontam`'s
+negative-control-derived noise floor, which measures the real run's
+actual crosstalk/contamination rate directly rather than inferring
+anything from a differently-prepped mock run. `confidence_tier` is what's
+available for an unreplicated field sample *before* that control is
+identified -- a visible flag on the genuinely ambiguous cases, not a
+threshold pretending to resolve them.
+
+Family-level-only detections (*Lucanus cervus*-style) are a separate,
+known gap, but only for `replicate_consistency.py`, which filters to
+species/genus and so never sees them. `confidence_tier` does process
+every rank, including family -- checked directly: its *Lucanidae* rows
+are present, just each individually flagged `below_read_floor`, because
+it tiers per-OTU, not per-aggregated-taxon. The 52 reads supporting
+*Lucanidae* are real and consistent across all 10 replicates, but spread
+across many separate low-count OTUs rather than concentrated in one --
+`confidence_tier` currently has no way to see that aggregate picture.
+Worth a per-taxon aggregation pass in a future version; noted, not built.
 
 ## Open items
 
@@ -263,5 +291,13 @@ current rank-scoped tools (`replicate_consistency.py`) don't see at all.
 - Extend `replicate_consistency.py` (or a variant) to see family-level
   detections, so a real signal like *Lucanus cervus*'s doesn't go
   invisible just because it's correctly conservative about rank.
-- Add a minimum-hit-count guard to `lca.py` for the single-hit
-  overconfidence case (*Seladonia leucahenea*).
+- Add a per-taxon aggregation pass to `confidence_tier.py` (or a variant),
+  so a real detection spread across several low-count OTUs of the same
+  taxon (*Lucanidae*-style) can be recognized in aggregate rather than
+  flagged low-confidence OTU by OTU.
+- `config.confidence.min_reads_high` (currently 5) is a provisional
+  default, calibrated by eye against this dataset, not validated against
+  a real negative control -- revisit once one is identified. Note that no
+  value here resolves the single-read ambiguity demonstrated above
+  (*Cetonia*/*Megachile*/*Seladonia*); it only separates bulk noise from
+  bulk signal.

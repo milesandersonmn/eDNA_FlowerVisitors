@@ -180,6 +180,19 @@ taxonomy:
 decontam:
   negative_control_barcode: null
 
+# --- confidence tiering for UNREPLICATED samples (no negative control yet) ---
+# Flags, never filters -- see workflow/scripts/confidence_tier.py's docstring.
+# min_reads_high is PROVISIONAL: calibrated by eye against the mock community,
+# not validated against a real negative control. Known, demonstrated limit:
+# on the mock community, two confirmed real detections (Cetonia aurata,
+# Megachile pilidens) sat at exactly 1 read -- statistically identical to one
+# unconfirmed case (Seladonia leucahenea) on every signal available
+# (abundance, identity, LCA-margin hit count, cross-bin presence). No value
+# here resolves that; it only separates bulk noise from bulk signal. Revisit
+# once the real negative control is identified.
+confidence:
+  min_reads_high: 5
+
 # --- country -> ISO 3166-1 alpha-2, for GBIF range-plausibility lookups ---
 # Keyed by config/samples.tsv's "country" column values. Add an entry here
 # whenever a new country shows up in samples.tsv.

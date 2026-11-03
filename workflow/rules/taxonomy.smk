@@ -166,6 +166,38 @@ rule gbif_plausibility:
         """
 
 
+rule confidence_tier:
+    """Flag (never filter) each OTU's taxon call as high/low confidence,
+    for samples with no replicate siblings to check consistency against --
+    see workflow/scripts/confidence_tier.py's docstring for the real,
+    demonstrated limit this has (can't resolve single-read ambiguity).
+    Not a substitute for rule decontam once the negative control is set.
+    """
+    input:
+        clstr="results/otus/{barcode}/{amplicon}.fasta.clstr",
+        consensus_clean="results/consensus_clean/{barcode}/{amplicon}.fasta",
+        taxonomy="results/taxonomy/{barcode}/{amplicon}.gbif.tsv",
+        script="workflow/scripts/confidence_tier.py",
+    output:
+        "results/taxonomy/{barcode}/{amplicon}.confidence.tsv",
+    params:
+        min_reads_high=config["confidence"]["min_reads_high"],
+    log:
+        "results/logs/confidence_tier/{barcode}_{amplicon}.log",
+    conda:
+        "../envs/python.yaml"
+    shell:
+        r"""
+        python {input.script} \
+            --clstr {input.clstr} \
+            --consensus-clean {input.consensus_clean} \
+            --taxonomy {input.taxonomy} \
+            --min-reads-high {params.min_reads_high} \
+            --out {output} \
+            > {log} 2>&1
+        """
+
+
 def _negative_control_barcode():
     barcode = config["decontam"]["negative_control_barcode"]
     if not barcode:
