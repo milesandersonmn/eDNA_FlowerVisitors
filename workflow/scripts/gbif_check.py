@@ -11,12 +11,18 @@ One API resolves both jobs the taxonomy.smk stub called for separately:
   fetching any occurrence records themselves (limit=0 -- just the count).
 
 A species-level call that fails the range check is NOT just flagged and
-left as-is -- confirmed on a real case that this matters (barcode_71,
-"Eupithecia distinctaria": 3,788 GBIF records worldwide, all in Europe,
-zero in Madagascar -- a real BLAST/LCA hit landing on the wrong,
-geographically implausible congener because the true Malagasy organism
-isn't well-represented in the reference DB). Reporting that as a species
-call would be false precision. Instead: re-check ONE rank coarser (species
+left as-is -- originally motivated by a real case (barcode_71,
+"Eupithecia distinctaria" appearing to be a wrong, geographically
+implausible congener). That original case turned out to be two separate
+mistakes layered together, not range implausibility on its own: the
+sample's country was wrongly recorded as Madagascar at the time (barcode_71
+is actually Germany -- see samples.tsv), AND a separate lca.py rank_ceiling
+bug (fixed) was letting sub-genus_identity hits reach species in the first
+place -- with that fixed, this specific OTU now correctly resolves no
+finer than genus and never reaches this code path at all. The demotion
+logic below is still the right design for a genuinely range-implausible
+species call when one occurs; just don't cite the original case as a
+current example. Re-check ONE rank coarser (species
 -> genus, using the genus GBIF's own match response already returned) and
 report THAT if it passes; if the genus also fails, fall back to family
 (not re-checked -- family-or-coarser is too broad for a country-occurrence

@@ -14,6 +14,53 @@ replicate vs. 2-3 million for a real sample) -- Phase 2 (demux through
 `cross_bin_dedup`) ran end-to-end in under 9 minutes, 718/718 steps, no
 errors.
 
+## A real LCA bug found and fixed via this dataset
+
+`workflow/scripts/lca.py`'s `rank_ceiling()` returned `None` for any OTU
+whose best BLAST hit fell below `taxonomy.genus_identity` (0.97) -- the
+module's own docstring says this case should mean "family-or-coarser
+only," but `coarser(lca_rank, None)` treats a `None` ceiling as **no
+restriction**, not as the most restrictive case. So exactly where the
+ceiling is supposed to be tightest, it was imposing no cap at all: any OTU
+whose few within-margin hits happened to agree on a species name sailed
+through regardless of how low its identity actually was.
+
+Confirmed on this dataset before fixing anything: 253 of 616 OTUs with
+best-hit identity *below 97%* were still being called all the way to
+species, down to 78.6% identity. Fixed by returning `"family"` instead of
+`None` (a real `RANK_ORDER` entry, so `coarser()` actually caps instead of
+waiving the restriction). This was live in every barcode processed through
+Phase 3 so far, not specific to the mock community -- re-ran `lca_assign`
+(cached taxonomy, no new NCBI calls needed) for both the mock community and
+barcode_71.
+
+**Effect on this dataset: 79 distinct species/genus-level taxon calls
+dropped to 19.** Nearly all of the removed 60 were the implausible,
+geographically-nonsensical singleton names (Costa Rican/Asian/African
+moth and beetle genera) from low-identity OTUs that should never have
+been allowed to claim a species name in the first place.
+
+**Side effect worth being explicit about:** some real species' *weakest*
+replicates no longer show up at genus/species level at all, because every
+one of their OTUs has fallen below even the genus floor. *Lucanus cervus*
+is the clear example -- previously appeared at species level in 9/10
+replicates (27 reads total, several OTUs well under 90% identity); now
+every one of its OTUs reports as family `Lucanidae` instead, in all
+**10/10** replicates, 52 total reads. That's not a lost detection -- it's
+the same real signal, now reported at the confidence level the evidence
+actually supports. It does mean `replicate_consistency.py`'s species/genus
+scope misses it entirely; a family-level-aware pass would be needed to see
+it in that table. Noted as a follow-up, not fixed here.
+
+**Also found and fixed in passing:** the flagship "wrong congener"
+example from `docs/taxonomy_diagnostics.md` (barcode_71's *Eupithecia
+distinctaria*) was partly this same bug, not purely a reference-database
+gap as originally written. Re-run with the fix, every one of those OTUs
+(97.3-98.6% identity) now correctly resolves to genus `Eupithecia`,
+range-plausible in Germany -- no species-level claim, no "wrong congener"
+problem. That section of `taxonomy_diagnostics.md` needs updating to
+reflect this; the case is resolved, not open.
+
 ## Cross-replicate consistency as an internal QC signal
 
 `workflow/scripts/replicate_consistency.py`: a taxon genuinely in the
@@ -24,81 +71,114 @@ happen to share a flow cell. Standard metabarcoding QC practice (requiring
 presence across replicates to retain an OTU), not something invented for
 this project.
 
-Run on the real data: a sharp bimodal split. **13 of 79 distinct
-species/genus calls sit at >=80% replicate presence** (8-10 of 10), with
-real read support (17-1,399 reads total). **47 of 79 appear in exactly 1
-of 10 replicates**, nearly all at exactly 1 read. Almost nothing in
-between. That split alone is evidence the pipeline's read-support signal
-is doing real work separating signal from noise on this data, before any
-comparison against the actual known species list.
-
-This is a RELATIVE signal (consistency within a replicated sample), not a
-substitute for the dedicated negative control, which gives an ABSOLUTE
-noise ceiling applicable to an unreplicated field sample on a different
-run. Treat the two as independent, complementary checks.
+Re-run on the corrected taxonomy: of 19 distinct taxa, 7 sit at 10/10
+replicates with substantial read support (165-1,286 reads) -- *Eupeodes*,
+*Catocala sponsa*, *Tabanus*, *Macroglossum*, *Bombus ruderarius*, *Aromia
+moschata*, *Lasioglossum*. The rest are almost entirely genus-overflow or
+congener-scatter of those same seven real organisms (e.g. bare-genus
+`Bombus`/`Aromia`/`Cetonia`/`Megachile` calls, or `Tabanus sapporoenus`/
+`Catocala aholibah` species-level scatter), not independent noise. Only
+one entry has no connection to anything in the known composition at all --
+see *Seladonia leucahenea* below.
 
 ## Cross-check against the known composition
 
-Ground truth arrived in two parts: 10 bee species (tube labels + PCR
-verification notes from a colleague) and 10 non-bee species (beetles,
-true bugs, flies, butterflies; family/genus/species as available). Full
-20-species list, cross-referenced directly against
-`results/logs/mock_replicate_consistency.tsv`.
+Ground truth is now final: 10 bee species (tube labels + PCR verification
+notes from a colleague) and 10 non-bee species, the latter confirmed via
+`Mock community_HS.xlsx` with full family/genus/species for every row
+(superseding earlier partial versions of this sheet that left several
+rows at family-only).
 
 **Nailed exactly** (species-level call, strong and consistent):
 
 | species | replicates | reads |
 |---|---:|---:|
-| *Bombus ruderarius* | 10/10 | 359 |
-| *Aromia moschata* | 10/10 | 307 |
-| *Bombus pascuorum* | 9/10 | 118 |
-| *Lucanus cervus* | 9/10 | 27 |
+| *Bombus ruderarius* | 10/10 | 332 |
+| *Catocala sponsa* | 10/10 | 452 |
+| *Aromia moschata* | 10/10 | 260 |
+| *Bombus pascuorum* | 5/10 | 104 |
+
+**Resolved only to family -- real signal, weak reference match, not a
+failure.** *Lucanus cervus*: every OTU reports as family `Lucanidae`
+(identity range too low for genus, let alone species), but **10/10**
+replicates, 52 total reads -- the most consistent signal in the dataset
+after the fix, just honestly reported at a coarser rank than the ground
+truth's species-level name. Likely a reference-database representation
+gap for this specific population/individual, not a detection problem.
 
 **Correctly capped at genus -- a real biological limit, not a failure.**
 *Lasioglossum* (two species went in: *calceatum*, *leucozonium*): 10/10
-replicates, 173 reads, never resolved past genus. Checked the actual
-per-OTU identity values directly rather than assume a reference gap:
-several hits are **100% identity** and still capped at genus, meaning the
-LCA margin (not the identity ceiling) is what's holding the call back --
+replicates, 165 reads, never resolved past genus even with the ceiling
+bug fixed. Checked the actual per-OTU identity values directly: several
+hits are **100% identity** and still capped at genus, meaning the LCA
+margin -- not the identity ceiling -- is what's holding the call back:
 multiple *Lasioglossum* species are genuinely too close in COI to
-separate by barcode alone. This is not a surprise: CLAUDE.md names this
-exact genus, by name, as a known shared-barcode case the LCA design was
-built to handle correctly (alongside *Drosophila*), before this mock
-community ever existed to confirm it. Real, independent validation of a
-design decision made ahead of the data.
+separate by barcode alone. CLAUDE.md names this exact genus, by name, as
+a known shared-barcode case the LCA design was built to handle correctly
+(alongside *Drosophila*), before this mock community ever existed to
+confirm it.
 
-**Family/genus matched, species call likely wrong due to reference
-gaps** -- the same wrong-congener pattern characterized project-wide
-(see `docs/taxonomy_diagnostics.md`'s *Eupithecia distinctaria* case):
+*Lasioglossum calceatum* itself also surfaces separately at species level
+in one replicate (mock09, 7 reads) -- **this is the real tube ingredient
+occasionally resolving past the genus cap, not contamination.** Earlier
+drafts of this document treated this instance as a third independent
+confirmation of *L. calceatum* as a lab contaminant, alongside the
+original thesis's negative control and a colleague's lab notes
+("taucht überall auf, auch in Negativkontrolle vom LMU run"). That was
+wrong: *L. calceatum* (tube `BE0514L`) was a deliberate, confirmed
+ingredient of this mock community, so finding it here is expected, not
+surprising, and doesn't independently corroborate anything. The
+colleague's notes and the original thesis's negative control are still
+genuinely informative -- just about *other* runs/contexts, where
+*calceatum* has no business being present. That's the basis for treating
+it as a contamination risk worth flagging **in the field samples**
+specifically, not something this mock community itself demonstrates.
 
-- *Tabanus* (horsefly): 10/10, 484 reads. Top specific hit is
-  *T. sapporoenus*; the known input is *T. sudeticus*. Real detection,
-  reference database doesn't have the right species.
-- `Eupeodes` (hoverfly): 10/10, and by far the single most abundant taxon
-  in the whole dataset (1,399 reads). Matches the known input's family
-  (Syrphidae) but the sheet doesn't give an exact species for that row to
-  confirm the name -- open, needs the colleague to check that cell.
-- *Bombylius* (bee fly): 5/10, 17 reads -- real, but markedly less
-  consistent than the group above.
+**Likely a specimen mislabeling, not a pipeline or reference-DB issue.**
+The ground-truth sheet's row 6 ("snipe fly," Rhagionidae, *Rhagio
+scolopaceus*) does not match what the data shows. `Eupeodes` (Syrphidae,
+a hoverfly) is the single most abundant, most consistent taxon in the
+entire dataset -- 10/10 replicates, 1,286 reads, 99.8% mean identity.
+Checked *Rhagio scolopaceus* directly in the raw reads (targeted BLAST
+against just the relevant reference records, all 54,890 raw reads): it
+does get hits, but only 331 reads at a much weaker 72.9-95.6% identity
+range (median 84%), nowhere near *Eupeodes*'s signal. The simplest
+explanation is that this tube's specimen was a hoverfly misidentified as
+a snipe fly at collection (Hanno's collection, per the colleague's email --
+not something sequenced or analyzed here), not a primer or reference-
+database problem on our end. Flagging this as a hypothesis about someone
+else's specimen identification, not a confirmed fact -- worth raising
+with the colleague rather than stating as settled.
+
+**Named now, but still absent from pipeline output -- a different
+pattern from the other absences.** *Ochropleura plecta* (the moth row,
+previously unnamed): genuinely present in raw reads (4,585 reads, median
+89.8% identity, confirmed by targeted BLAST), but produces zero OTUs in
+the final output. Unlike the three absences below, this is **not** a
+clean primer-mismatch -- 1,738 of 4,585 reads (38%) do carry an intact
+primer from the panel. More likely landing under a different
+(wrong-congener) name due to a reference-database gap, the same pattern
+as *Tabanus*/*Lucanus cervus*, rather than failing to amplify at all.
+Not traced to which name it's landing under -- open item.
 
 **Weak or inconsistent, worth flagging rather than averaging away:**
 
-- *Cetonia aurata*: 1/10, 1 read -- noise-level despite being a named
-  target.
+- *Cetonia aurata*: genus-only (`Cetonia`), 1/10, 1 read -- noise-level
+  despite being a named target.
 - *Andrena wilkella*: 1/10, 1 read -- notable because the colleague's own
   PCR verification notes say this one "worked right away" in isolation.
   The gap between isolated-PCR success and representation in the pooled,
   sequenced mock community points at a pooling/concentration issue for
   this specific tube, not a detection failure in this pipeline.
-- *Megachile pilidens*: genus-only, 3/10, weak.
+- *Megachile pilidens*: genus-only (`Megachile`), 1/10, 1 read, weak.
 
 **Completely absent -- investigated directly, not assumed biological:**
 
 *Anthophora plumipes*, *Andrena flavipes*, *Halictus sexcinctus*, and
-*Leptoglossus occidentalis* produced zero OTUs in the final output. Rather
-than assume these simply weren't in the input, checked the RAW reads
-directly, before any pipeline processing, by BLASTing all 54,890 raw
-reads across all 10 replicates against the reference database:
+*Leptoglossus occidentalis* produced zero OTUs in the final output.
+Checked the RAW reads directly, before any pipeline processing, by
+BLASTing all 54,890 raw reads across all 10 replicates against the
+reference database:
 
 | species | raw reads (BLAST-confirmed) | cutadapt verdict |
 |---|---:|---|
@@ -107,81 +187,81 @@ reads across all 10 replicates against the reference database:
 | *Leptoglossus occidentalis* | 35 | 0/35 matched |
 | *Halictus sexcinctus* | 0 | n/a -- never sequenced at all |
 
-Three of these four are real, present in substantial numbers (982 reads
-for *Anthophora plumipes* alone is comparable to or larger than several of
-the confirmed true positives above), confirmed by direct BLAST identity
-against the reference database -- but their reads carry no complete,
-matchable copy of any of the 8 configured primer pairs, at any error
-tolerance this pipeline uses. Confirmed directly against cutadapt's own
-`--info-file` output (the authoritative source for this kind of question,
-established earlier investigating the `-O 15` demux fix -- not a hand-
-rolled approximation), not inferred: every one of these reads gets
-cutadapt's own `-1` (no adapter found) verdict. Same mechanism already
-characterized for `barcode16` earlier in this project (a different,
-non-standard primer set -- `Wild_Maja_F/R`, `Puck_F/R` -- used for that
-tube's PCR, not present in `config/primers.fasta`).
+Three of these four are real, present in substantial numbers, confirmed
+by direct BLAST identity -- but their reads carry no complete, matchable
+copy of any of the 8 configured primer pairs, at any error tolerance this
+pipeline uses. Confirmed directly against cutadapt's own `--info-file`
+output: every one of these reads gets cutadapt's own `-1` (no adapter
+found) verdict. Same mechanism already characterized for `barcode16`
+earlier in this project (a different, non-standard primer set used for
+that tube's PCR, not present in `config/primers.fasta`).
 
 Not simply a wrong-gene mismatch -- checked the BLAST subject annotation
-(gene name, carried in the reference DB's NCBI header text) directly
-rather than assume. Two of the three hit the right gene almost
-exclusively: *Anthophora plumipes* (1,016/1,033 reads COI, 17 16S),
-*Leptoglossus occidentalis* (34/34 COI). *Andrena flavipes* is genuinely
-split, 92 COI vs. 110 16S -- whatever happened in that tube amplified
-both genes, not one. For the 110 *Andrena flavipes* 16S-hit reads,
-checked directly against this project's actual 16S primer pair
-(`InsF`/`InsR`, the `Ins_16S` amplicon): zero of 110 contain even a loose
-match to either primer, in either orientation -- not a borderline
-overlap-threshold case, the primer sequence is absent from these reads
-entirely. Consistent with that, these reads run 197-277 bp, outside the
-`Ins_16S` amplicon's 120-180 bp expected window -- a longer stretch of 16S
-than `InsF`/`InsR` produce. So the precise finding: these three tubes
-amplified the right gene(s) (mostly COI, one partly 16S) but with a
-different, non-overlapping primer pair/region than any of the 8 in
-`config/primers.fasta`, not a foreign-gene or pipeline problem. Most
-likely explanation remains that these three tubes' PCRs used a different
-primer combination than the main panel. Needs the colleague to confirm
-which primers were actually used for these three tubes to close out
-definitively.
+(gene name, from the reference DB's NCBI header text) directly. Two of
+the three hit the right gene almost exclusively: *Anthophora plumipes*
+(1,016/1,033 reads COI, 17 16S), *Leptoglossus occidentalis* (34/34 COI).
+*Andrena flavipes* is genuinely split, 92 COI vs. 110 16S. For the 110
+*Andrena flavipes* 16S-hit reads, checked directly against this project's
+actual 16S primer pair (`InsF`/`InsR`): zero of 110 contain even a loose
+match, in either orientation, and these reads run 197-277 bp, outside the
+`Ins_16S` amplicon's 120-180 bp expected window. Most likely explanation:
+these three tubes' PCRs used a different primer combination than the main
+panel. Needs the colleague to confirm which primers were actually used
+for these three tubes to close out definitively.
 
 *Halictus sexcinctus* is the one genuine true negative in this group --
 zero raw reads, consistent with a real pooling/input absence rather than
 anything primer- or pipeline-related.
 
-**Independent corroboration of a known contaminant.** The colleague's own
-notes flag *Lasioglossum calceatum* directly: "taucht überall auf, auch in
-Negativkontrolle vom LMU run" (shows up everywhere, including in the
-negative control from the LMU run). Our own replicate-consistency check,
-run without that knowledge, independently placed *Lasioglossum calceatum*
-at the species level in the singleton-noise tier (1/10 replicates, 7
-reads) -- while correctly keeping the *Lasioglossum* genus call itself in
-the strong, 10/10-consistent group (the real bees are there, just not
-resolvable to this particular species by barcode). Combined with the
-original Becker (2025) thesis's own negative control independently finding
-the same species (see `docs/demux_diagnostics.md`), that's now **three**
-independent lines of evidence -- a different run, a different lab
-observation, and this project's own consistency check -- all agreeing
-*L. calceatum* is a recurring background contaminant in this lab's
-workflow, not a fluke of one blank sample.
-
 ## What this means for calibration
 
-Read-support count alone is not sufficient to separate signal from noise.
-*Lucanus cervus* (27 reads, 9/10 replicates) is a **confirmed true
-positive**. *Lasioglossum calceatum* (7 reads, 1/10 replicates) is a
-**confirmed contaminant**. Those read counts don't cleanly separate, 7 is
-not far below 27. Replicate consistency is doing real, necessary work that
-raw read count alone can't do here -- `config.clustering.min_cluster_size`
-should not be treated as the whole story for decontamination; replicate
-consistency (where replication exists) is a real, complementary signal,
-not just a nice-to-have cross-check.
+The ceiling fix changes this conclusion substantially from earlier
+drafts. The original headline example -- *Lucanus cervus* at 1 read in
+some replicates vs. *Lasioglossum calceatum* at 7 reads, used to argue
+read count alone can't separate signal from noise -- doesn't hold up:
+*Lucanus cervus*'s weakest instances were themselves partly a symptom of
+the ceiling bug, and *Lasioglossum calceatum* turned out not to be
+contamination in this dataset at all (see above). With the fix in place,
+at the species/genus level, read count now separates fairly cleanly on
+this data: the weakest surviving true positive (*Bombus pascuorum*,
+13 reads in its weakest replicate) sits comfortably above the one
+remaining unexplained case.
+
+That one remaining case is a genuinely different problem, not a count or
+identity-threshold question. *Seladonia leucahenea* (1/10, 1 read) sits
+at 99.3% identity -- higher than several confirmed true positives -- on
+the strength of a **single** BLAST hit (`n_hits_in_margin: 1`). With only
+one hit, there's nothing for it to disagree with, so LCA trivially
+"agrees with itself" and the identity ceiling has nothing to restrict,
+regardless of how `genus_identity`/`species_identity` are tuned. This is
+the exact alphabetical-tie-adjacent risk CLAUDE.md already named this
+species for. A minimum-hit-count requirement (independent of identity)
+would be the right lever for this specific failure mode -- not yet
+implemented.
+
+`config.clustering.min_cluster_size` should still not be treated as the
+whole decontamination story -- replicate consistency (where replication
+exists) and the dedicated negative control (for unreplicated field
+samples) remain the right complementary signals -- but the specific
+evidence for "count alone fails" needs to be re-derived now that its
+original example turned out to be partly an artifact. Family-level
+detections (*Lucanus cervus*-style) are a new wrinkle: real signal that
+current rank-scoped tools (`replicate_consistency.py`) don't see at all.
 
 ## Open items
 
-- Confirm `Eupeodes`'s exact species and the three unnamed butterfly rows
-  against the colleague's sheet, to complete the cross-check.
 - Confirm which primers were actually used for the *Anthophora plumipes*,
   *Andrena flavipes*, and *Leptoglossus occidentalis* tubes.
-- The reference-database gaps found here (*Tabanus*, possibly `Eupeodes`)
-  are additional, concrete, named test cases for the pending BOLD
-  integration -- worth checking directly once that's resolved, rather than
-  only the *Eupithecia* case from barcode_71.
+- Raise the *Eupeodes*/*Rhagio scolopaceus* mismatch with the colleague --
+  possible specimen misidentification at collection, not yet confirmed.
+- Trace which name *Ochropleura plecta*'s reads are actually landing
+  under in the pipeline output (38% carry a real primer, so it's being
+  processed, just likely mis-called).
+- The reference-database gaps found here (*Lucanus cervus*, possibly
+  *Ochropleura plecta*) are additional, concrete, named test cases for
+  the pending BOLD integration.
+- Extend `replicate_consistency.py` (or a variant) to see family-level
+  detections, so a real signal like *Lucanus cervus*'s doesn't go
+  invisible just because it's correctly conservative about rank.
+- Add a minimum-hit-count guard to `lca.py` for the single-hit
+  overconfidence case (*Seladonia leucahenea*).
