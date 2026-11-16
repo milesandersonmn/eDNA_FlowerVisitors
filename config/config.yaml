@@ -71,6 +71,20 @@ dedup:
   min_identity: 0.99
   min_coverage: 0.80
 
+# --- single-primer recovery (demux_incomplete, liberal tier) ---
+# Position windows are derived per barcode from the match-position
+# histogram: a window_width-bp window is accepted when it holds at least
+# min_window_reads matches AND min_window_fold x the mean window count
+# (the flat chance-match background); at most 2 windows per primer.
+# min_match_fraction rejects partial primers overhanging the read's 5'
+# end, which otherwise pile up at position 0 and mimic a real peak.
+# Values set by inspection on barcode 53 and the mock; not tuned further.
+incomplete:
+  window_width: 18
+  min_match_fraction: 0.85
+  min_window_reads: 20
+  min_window_fold: 10.0
+
 # --- demux (cutadapt primer matching) ---
 demux:
   error_rate: 0.15  # cutadapt -e (was a hidden Python-level default; now explicit)

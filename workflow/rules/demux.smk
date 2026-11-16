@@ -163,16 +163,20 @@ rule length_gate:
 # --error; if bins bleed into each other, tighten it or the length windows.
 
 
-INCOMPLETE_PRIMERS = ["LCO1490", "ZBJArtF1c", "HymCOIF", "LepiLucF"]
+# Every panel primer, forward and reverse: position windows are derived per
+# barcode in demux_incomplete.py, so a primer with no real single-primer
+# signal in a barcode simply gets no window and an empty bin.
+INCOMPLETE_PRIMERS = ["LCO1490", "HCO2198", "HymCOIF", "LepR1", "ZBJArtF1c", "mlCOIintR",
+                      "CO1CFMRa", "LepiLucF", "LepiLucR", "InsF", "InsR"]
 
 
 rule demux_incomplete:
     """Recover incomplete-extension reads from 'unknown' -- reads with a
-    real, position-verified forward primer but no valid reverse-primer
-    pair. Secondary/exploratory tier: no defined product-length window
-    (the 3' end is wherever extension stopped, not primer-defined) and no
-    mock-community calibration for this category, unlike the 8 intended
-    bins. Writes straight to demux_gated/ (no separate length_gate step --
+    real, position-verified single panel primer (forward or reverse) but
+    no valid primer pair. Secondary tier: no defined product-length window
+    (the 3' end is wherever extension stopped, not primer-defined); tested
+    on the mock community (docs/mock_community_validation.md) but with a
+    higher false-positive rate than the 8 intended bins. Writes straight to demux_gated/ (no separate length_gate step --
     the script applies its own loose sanity bounds); cluster/polish pick
     these up unmodified since both key on generic {barcode}/{amplicon}
     wildcards. See workflow/scripts/demux_incomplete.py and
@@ -184,6 +188,10 @@ rule demux_incomplete:
                primer=INCOMPLETE_PRIMERS),
     params:
         outdir=lambda wc: f"results/demux_gated/{wc.barcode}",
+        window_width=config["incomplete"]["window_width"],
+        min_match_fraction=config["incomplete"]["min_match_fraction"],
+        min_window_reads=config["incomplete"]["min_window_reads"],
+        min_window_fold=config["incomplete"]["min_window_fold"],
     log:
         "results/logs/demux_incomplete/{barcode}.log",
     conda:
@@ -193,6 +201,11 @@ rule demux_incomplete:
         r"""
         python workflow/scripts/demux_incomplete.py \
             --unknown-fastq {input} \
+            --primers config/primers.fasta \
+            --window-width {params.window_width} \
+            --min-match-fraction {params.min_match_fraction} \
+            --min-window-reads {params.min_window_reads} \
+            --min-window-fold {params.min_window_fold} \
             --outdir {params.outdir} \
             --tmpdir results/.incomplete_tmp \
             --threads {threads} \
