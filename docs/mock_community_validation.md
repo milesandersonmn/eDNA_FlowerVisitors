@@ -263,6 +263,63 @@ for these three tubes to close out definitively.
 zero raw reads, consistent with a real pooling/input absence rather than
 anything primer- or pipeline-related.
 
+## Single-primer recovery was silently returning nothing (fixed)
+
+Reads with only one panel primer go to `unknown` and are meant to be
+rescued by `demux_incomplete.py` (the `*_incomplete` bins). On every mock
+replicate it rescued **zero** reads. Three separate causes:
+
+1. **Parsing.** cutadapt's `--info-file` lines were accepted only with
+   exactly 12 tab-separated columns. The mock (and barcode16) FASTQ
+   headers carry Dorado's per-read tags *tab*-separated, so every line had
+   more columns and was skipped. barcode_71's headers use spaces, which is
+   why this never showed up there. Lines are now parsed from the right.
+2. **Hardcoded positions.** Accepted match positions were fixed windows
+   measured on barcode_71's read layout. They are now derived per barcode
+   from the match-position histogram (`config.incomplete`): a real primer
+   piles up at one position; chance matches are flat. Partial primers
+   overhanging the read start (which pile up at position 0) are excluded
+   by `min_match_fraction`. Checked on barcode 53: the derived LCO1490
+   window (65-82) is exactly the old hardcoded one; HymCOIF's real peaks
+   (60-69, 140-154) were only partly covered by the old windows.
+3. **Forward primers only.** Reverse primers were never searched. Most of
+   the mock gain comes from reads carrying only `mlCOIintR` or `CO1CFMRa`.
+
+Tested on a separate branch before merging. The 8 paired-primer bins are
+byte-identical before and after; all changes are in the `*_incomplete`
+bins. Recovery is 488-1,225 reads per replicate (7,320 total).
+
+| ingredient | species-level calls, before -> after (replicates) | reads, all ranks, before -> after (polished) |
+|---|---|---|
+| *Anthophora plumipes* | 0 -> 9 | 0 -> 60 (20) |
+| *Lasioglossum leucozonium* | 0 -> 9 | 0 -> 61 (33) |
+| *Andrena wilkella* | 0 -> 7 | 0 -> 25 (8) |
+| *Macroglossum stellatarum* | 1 -> 10 | 430 -> 643 (467) |
+| *Bombus pascuorum* | 5 -> 10 | 104 -> 122 (112) |
+| *Megachile pilidens* | 0 -> 4 | 3 -> 185 (83) |
+| *Cetonia aurata* | 0 -> 1 | 2 -> 11 (0) |
+| *Lucanus cervus* | 0 -> 2 | 52 -> 184 (13) |
+
+So *Anthophora plumipes* was not missing because of its primers: its
+reads carry one panel primer (`mlCOIintR`), and the pipeline was
+discarding them. *Andrena flavipes* and *Leptoglossus occidentalis* are
+still absent: their only panel primer (`HymCOIF`) has no consistent
+position in their reads, so no window forms.
+
+Cost: more low-read wrong names (14 -> about 46 distinct wrong names
+across all calls; almost all 1-2 read unpolished family calls), and three
+new high-confidence wrong names:
+
+- *Zodion cinereum* / *Zodion* / Conopidae (about 240 reads across all 10
+  replicates, mostly `mlCOIintR_incomplete`). Conopid larvae parasitise
+  bees, so this may be real DNA from a parasitised bee specimen. Not
+  verifiable without the specimens.
+- Psychodidae (17 reads). Actually *Bombylius* DNA: the best hits are
+  *Bombylius* at 92% but cover only 70-79% of the sequence, so the 80%
+  query-coverage filter drops them and the LCA falls back to 87.5% hits
+  that happen to be Psychodidae. A general weakness of the coverage
+  filter on single-primer reads, which can carry non-target sequence.
+
 ## What this means for calibration
 
 The ceiling fix cleaned up the bulk of the picture (79 taxa to 19), and
@@ -328,8 +385,11 @@ Worth a per-taxon aggregation pass in a future version; noted, not built.
 
 ## Open items
 
-- Confirm which primers were actually used for the *Anthophora plumipes*,
-  *Andrena flavipes*, and *Leptoglossus occidentalis* tubes.
+- Confirm which primers were actually used for the *Andrena flavipes* and
+  *Leptoglossus occidentalis* tubes (*Anthophora plumipes* is now
+  recovered through single-primer reads; see above).
+- Ask whether the bee specimens were checked for conopid parasitoids
+  (*Zodion cinereum* signal).
 - Raise the *Eupeodes*/*Rhagio scolopaceus* mismatch with the colleague --
   possible specimen misidentification at collection, not yet confirmed.
 - Trace which name *Ochropleura plecta*'s reads are actually landing
