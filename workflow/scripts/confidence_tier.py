@@ -10,6 +10,9 @@ never a silent drop:
 - the LCA identity ceiling (already baked into `rank`/`taxon` by lca.py --
   nothing extra to check here, the rank itself already reflects it)
 - GBIF range plausibility (gbif_status, when a .gbif.tsv is given)
+- whether the OTU's representative was polished (racon/medaka) or passed
+  through unpolished as a raw read -- an unpolished OTU's identity, and so
+  its identity-capped rank, mostly reflects basecall error
 
 This is NOT a substitute for a negative-control-derived noise floor
 (decontam.py's job once config.decontam.negative_control_barcode is set).
@@ -34,12 +37,30 @@ sys.path.insert(0, str(Path(__file__).parent))
 import decontam  # reuse the already-validated OTU -> raw-read-support traceback
 
 
-def classify(total_reads, gbif_status, min_reads_high):
+def representative_status(consensus_clean_path):
+    """otu -> "polished"/"unpolished", from polish_clusters.py's header tag.
+    Unpolished = cluster below polish.min_reads, passed through as a single
+    raw read; its best-hit identity mostly reflects basecall error, not
+    taxonomic distance (mock community: 529/538 OTUs under 95% identity
+    were unpolished), so its rank/identity aren't comparable to a
+    polished OTU's."""
+    status = {}
+    with open(consensus_clean_path) as fh:
+        for line in fh:
+            if line.startswith(">"):
+                header = line[1:].strip()
+                status[header.split()[0]] = "unpolished" if "unpolished" in header else "polished"
+    return status
+
+
+def classify(total_reads, gbif_status, representative, min_reads_high):
     reasons = []
     if total_reads < min_reads_high:
         reasons.append("below_read_floor")
     if gbif_status == "range_implausible":
         reasons.append("range_implausible")
+    if representative == "unpolished":
+        reasons.append("unpolished_representative")
     confidence = "high" if not reasons else "low"
     return confidence, ",".join(reasons) if reasons else "pass"
 
@@ -59,19 +80,24 @@ def main():
     clstr = decontam.parse_clstr(args.clstr)
     sizes = decontam.parse_sizes(args.consensus_clean)
     support = decontam.total_read_support(clstr, sizes)
+    rep_status = representative_status(args.consensus_clean)
 
     rows = []
     n_high = 0
     with open(args.taxonomy) as f:
         reader = csv.DictReader(f, delimiter="\t")
-        fieldnames = reader.fieldnames + ["total_read_support", "confidence", "confidence_reason"]
+        fieldnames = reader.fieldnames + ["total_read_support", "representative",
+                                          "confidence", "confidence_reason"]
         for row in reader:
             total_reads = support.get(row["otu"], 0)
             gbif_status = row.get("gbif_status")  # absent if no .gbif.tsv given -- fine, just skips that check
-            confidence, reason = classify(total_reads, gbif_status, args.min_reads_high)
+            representative = rep_status.get(row["otu"], "unknown")
+            confidence, reason = classify(total_reads, gbif_status, representative,
+                                          args.min_reads_high)
             if confidence == "high":
                 n_high += 1
             row["total_read_support"] = total_reads
+            row["representative"] = representative
             row["confidence"] = confidence
             row["confidence_reason"] = reason
             rows.append(row)

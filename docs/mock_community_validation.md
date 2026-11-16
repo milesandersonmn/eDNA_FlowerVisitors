@@ -48,7 +48,8 @@ replicates (27 reads total, several OTUs well under 90% identity); now
 every one of its OTUs reports as family `Lucanidae` instead, in all
 **10/10** replicates, 52 total reads. That's not a lost detection -- it's
 the same real signal, now reported at the confidence level the evidence
-actually supports. It does mean `replicate_consistency.py`'s species/genus
+actually supports (and the low identity itself turns out to be mostly an
+unpolished-OTU artifact -- see "Unpolished OTUs" below). It does mean `replicate_consistency.py`'s species/genus
 scope misses it entirely; a family-level-aware pass would be needed to see
 it in that table. Noted as a follow-up, not fixed here.
 
@@ -98,13 +99,18 @@ rows at family-only).
 | *Aromia moschata* | 10/10 | 260 |
 | *Bombus pascuorum* | 5/10 | 104 |
 
-**Resolved only to family -- real signal, weak reference match, not a
+**Resolved only to family -- real signal, unpolished sequence, not a
 failure.** *Lucanus cervus*: every OTU reports as family `Lucanidae`
-(identity range too low for genus, let alone species), but **10/10**
+(80-94% identity, too low for genus, let alone species), but **10/10**
 replicates, 52 total reads -- the most consistent signal in the dataset
-after the fix, just honestly reported at a coarser rank than the ground
-truth's species-level name. Likely a reference-database representation
-gap for this specific population/individual, not a detection problem.
+after the fix. The best-matching reference is *L. cervus* itself in most
+replicates. **Not a reference gap** (an earlier draft said it was): the
+reference DB holds 422 *L. cervus* records. The low identity is a
+polishing artifact -- 34 of its 38 OTUs are 1-2 read clusters below
+`polish.min_reads` (3), so their sequence is an unpolished raw Nanopore
+read carrying raw basecall error, not a racon/medaka consensus. See
+"Unpolished OTUs" below; this is a dataset-wide effect, not specific to
+*Lucanus*.
 
 **Correctly capped at genus -- a real biological limit, not a failure.**
 *Lasioglossum* (two species went in: *calceatum*, *leucozonium*): 10/10
@@ -117,6 +123,14 @@ separate by barcode alone. CLAUDE.md names this exact genus, by name, as
 a known shared-barcode case the LCA design was built to handle correctly
 (alongside *Drosophila*), before this mock community ever existed to
 confirm it.
+
+One open wrinkle: in all 10 replicates the single best-matching reference
+is ***Lasioglossum albipes*** (100% identity), not either labeled input
+species -- despite *calceatum* (185 records) and *leucozonium* (296) both
+being well represented in the reference DB. The genus cap is still the
+right call, but this is worth checking against the tube specimens: it
+could mean the barcode region genuinely doesn't separate these species,
+or that one of the specimens is actually *L. albipes*.
 
 *Lasioglossum calceatum* itself also surfaces separately at species level
 in one replicate (mock09, 7 reads) -- **this is the real tube ingredient
@@ -148,7 +162,43 @@ a snipe fly at collection (Hanno's collection, per the colleague's email --
 not something sequenced or analyzed here), not a primer or reference-
 database problem on our end. Flagging this as a hypothesis about someone
 else's specimen identification, not a confirmed fact -- worth raising
-with the colleague rather than stating as settled.
+with the colleague rather than stating as settled. It also only reaches
+genus because its dominant best-matching reference is an unnamed BOLD
+placeholder record (*Eupeodes sp. BIOUG21051-A11*, with a minority of
+reads on *E. aberrantis*) -- the LCA can't name a species the reference
+itself doesn't name.
+
+**Genus-level, best match is a sister species of the input.** *Tabanus*
+(input: *T. sudeticus*): 10/10 replicates, 418 reads, ~99.9% identity, but
+the best-matching reference in every replicate is ***T. bovinus***, not
+*T. sudeticus*. An earlier draft called this a reference gap; it isn't --
+*T. sudeticus* has 4 records in the reference DB, the reads just match
+*T. bovinus* (3 records) better. *T. bovinus*/*T. sudeticus* are close
+sister species, so either COI doesn't separate them reliably or the
+specimen is actually *T. bovinus*. A separate species-level call,
+*Tabanus sapporoenus* (4/10, 32 reads), best-matches *T. sapporoenus* at
+99.4-100% -- presumably the same input organism hitting a closely
+similar reference, not an independent detection; unresolved.
+
+**Other best-match observations.** The 31 bare-genus `Bombus` reads in
+mock06 best-match *Bombus humilis*, which is not in the mock community;
+the other `Bombus` genus calls best-match *B. pascuorum* or
+*B. ruderarius*, i.e. overflow of real inputs. The bare-genus `Catocala`
+calls best-match *C. sponsa* (97.6-98.8%), held at genus by the identity
+ceiling.
+
+**Unpolished OTUs: low identity is mostly a polishing artifact.** Any
+cluster below `polish.min_reads` (3) skips racon/medaka and passes
+through as its raw cd-hit representative -- a single raw Nanopore read,
+carrying raw basecall error. Across all mock-community OTUs, **529 of the
+538 OTUs below 95% identity are unpolished**, versus 51 of 210 at >=97%.
+So best-hit identity for an unpolished OTU mostly measures basecall
+error, not taxonomic distance, and isn't comparable to a polished OTU's.
+Two consequences: the identity ceiling caps unpolished OTUs coarser than
+the organism warrants (*Lucanus cervus* -> family is the clear example),
+and any identity-based threshold calibrated on mixed polished/unpolished
+OTUs is distorted. `confidence_tier` now reports each OTU's
+representative status and flags unpolished ones explicitly.
 
 **Named now, but still absent from pipeline output -- a different
 pattern from the other absences.** *Ochropleura plecta* (the moth row,
@@ -156,10 +206,10 @@ previously unnamed): genuinely present in raw reads (4,585 reads, median
 89.8% identity, confirmed by targeted BLAST), but produces zero OTUs in
 the final output. Unlike the three absences below, this is **not** a
 clean primer-mismatch -- 1,738 of 4,585 reads (38%) do carry an intact
-primer from the panel. More likely landing under a different
-(wrong-congener) name due to a reference-database gap, the same pattern
-as *Tabanus*/*Lucanus cervus*, rather than failing to amplify at all.
-Not traced to which name it's landing under -- open item.
+primer from the panel. Its raw-read median identity (89.8%) is in the
+range typical of unpolished raw reads, so it may be clustering into
+small unpolished OTUs that land at family rank or under another name,
+rather than failing to amplify. Not traced -- open item.
 
 **Weak or inconsistent, worth flagging rather than averaging away:**
 
@@ -285,9 +335,16 @@ Worth a per-taxon aggregation pass in a future version; noted, not built.
 - Trace which name *Ochropleura plecta*'s reads are actually landing
   under in the pipeline output (38% carry a real primer, so it's being
   processed, just likely mis-called).
-- The reference-database gaps found here (*Lucanus cervus*, possibly
-  *Ochropleura plecta*) are additional, concrete, named test cases for
-  the pending BOLD integration.
+- Check the *Tabanus* (best match *T. bovinus*, input labeled
+  *T. sudeticus*) and *Lasioglossum* (best match *L. albipes*, inputs
+  labeled *calceatum*/*leucozonium*) specimens -- marker limitation or
+  specimen identity? Both sister/near species are in the reference DB,
+  so these are not reference gaps.
+- Decide how unpolished OTUs should be handled for taxonomy: lowering
+  `polish.min_reads` below 3 can't help (a 1-2 read cluster has nothing
+  to build a consensus from), so the options are reporting them at their
+  capped rank with an explicit flag (current behavior), or aggregating
+  same-taxon unpolished OTUs before assignment.
 - Extend `replicate_consistency.py` (or a variant) to see family-level
   detections, so a real signal like *Lucanus cervus*'s doesn't go
   invisible just because it's correctly conservative about rank.
