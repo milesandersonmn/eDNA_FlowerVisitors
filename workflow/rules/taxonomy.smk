@@ -166,6 +166,42 @@ rule gbif_plausibility:
         """
 
 
+rule congener_check:
+    """Flag species-rank calls whose nearest congener sits close behind in
+    the BLAST hits, and whether that congener occurs in the sample's
+    country -- see workflow/scripts/congener_check.py for the mock-community
+    evidence behind this (small gap = ambiguous, not wrong; geography is
+    what separated the mock's two wrong species calls). Flag only.
+    """
+    input:
+        blast="results/logs/blast/{barcode}_{amplicon}.tsv",
+        taxonomy="results/taxonomy/{barcode}/{amplicon}.gbif.tsv",
+        script="workflow/scripts/congener_check.py",
+    output:
+        "results/taxonomy/{barcode}/{amplicon}.species.tsv",
+    params:
+        country=lambda wc: config["country_iso"][samples.loc[wc.barcode, "country"]],
+        min_query_coverage=config["taxonomy"]["min_query_coverage"],
+        min_gap=config["confidence"]["min_congener_gap"],
+    log:
+        "results/logs/congener_check/{barcode}_{amplicon}.log",
+    conda:
+        "../envs/python.yaml"
+    shell:
+        r"""
+        python {input.script} \
+            --blast-tsv {input.blast} \
+            --taxonomy {input.taxonomy} \
+            --lineage-cache-dir results/.taxonomy_cache \
+            --gbif-cache-dir results/.gbif_cache \
+            --country {params.country} \
+            --min-query-coverage {params.min_query_coverage} \
+            --min-gap {params.min_gap} \
+            --out {output} \
+            > {log} 2>&1
+        """
+
+
 rule confidence_tier:
     """Flag (never filter) each OTU's taxon call as high/low confidence,
     for samples with no replicate siblings to check consistency against --
@@ -176,7 +212,7 @@ rule confidence_tier:
     input:
         clstr="results/otus/{barcode}/{amplicon}.fasta.clstr",
         consensus_clean="results/consensus_clean/{barcode}/{amplicon}.fasta",
-        taxonomy="results/taxonomy/{barcode}/{amplicon}.gbif.tsv",
+        taxonomy="results/taxonomy/{barcode}/{amplicon}.species.tsv",
         script="workflow/scripts/confidence_tier.py",
     output:
         "results/taxonomy/{barcode}/{amplicon}.confidence.tsv",

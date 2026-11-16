@@ -192,6 +192,14 @@ decontam:
 # once the real negative control is identified.
 confidence:
   min_reads_high: 5
+  # congener_check: identity gap (fraction) between the called species and
+  # its nearest same-genus hit counted as "clearly separated". PROVISIONAL,
+  # not calibrated: the mock community only shows that both wrong species
+  # calls had gaps of ~0.6-0.7% while several correct calls had 0.6-1.25%
+  # (so small gaps can't tell right from wrong), and the smallest gap among
+  # mock calls with a congener >=3% was Aromia moschata (2.9-3.2%). 3% is
+  # the usual COI interspecific "barcode gap" convention, not a fit to data.
+  min_congener_gap: 0.03
 
 # --- country -> ISO 3166-1 alpha-2, for GBIF range-plausibility lookups ---
 # Keyed by config/samples.tsv's "country" column values. Add an entry here

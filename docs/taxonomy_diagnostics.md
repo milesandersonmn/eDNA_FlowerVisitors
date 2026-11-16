@@ -80,3 +80,81 @@ its best hit nominally being species-level, because 97.5% identity is below
 This is the first real signal this reanalysis has produced that looks
 like actual flower-visitor community data, not a pipeline artifact --
 worth keeping in mind as a sanity anchor for the rest of Phase 3.
+
+## GBIF name gaps were being reported as range demotions (fixed)
+
+`gbif_check.py` treated "GBIF's backbone doesn't contain this species
+name" the same as "this species has no records in the sample's country."
+GBIF's `species/match` answers an unknown binomial with its genus
+(`matchType: HIGHERRANK`), and the coarser-rank path then reported
+`demoted_to_genus`. Real case: barcode_71 *Teucriogethes obscurus*
+(11 OTUs, 475 reads, 100% identity, 10.7% gap to the nearest congener)
+was demoted although GBIF simply doesn't know the name. Fixed: a plain
+binomial whose GBIF match is only its own genus now keeps its species
+call with status `species_not_in_gbif` (genus range still checked; if the
+genus has no in-country records, the normal demotion path applies).
+Placeholders (`Cecidomyiidae sp. BOLD-...`) are not binomials and still
+demote, which is correct for them. In barcode_71 this affected only
+*Teucriogethes*; there are no genuine range demotions of named species
+there.
+
+## Congener-gap check on species calls (`congener_check.py`)
+
+New rule between `gbif_plausibility` and `confidence_tier`. For each
+species-rank OTU: identity to the called species minus identity to the
+nearest other species of the same genus among the BLAST hits, plus
+whether that congener has GBIF records in the sample's country. Flag
+only (`species_check` column); rank/taxon are never changed.
+
+Why: in the mock community both wrong species calls (*Tabanus
+sapporoenus*, *Catocala aholibah*) had a congener only ~0.6-0.7% behind,
+but so did correct ones (*C. sponsa* 0.6-1.0%, *Bombus ruderarius* 1.25%
+vs *B. humilis*). A small gap therefore means ambiguous, not wrong;
+geography is the extra discriminator. `confidence.min_congener_gap`
+(3%) is the conventional COI barcode gap, not fitted.
+
+barcode_71, the 28 named non-thrips species calls with >=5 reads, best
+result across each taxon's OTUs:
+- clear gap (>=3%) or close congener absent from Germany (17):
+  *Eupithecia distinctaria, Calocoris affinis, Cephalops obtusinervis,
+  Teucriogethes obscurus, Anaspis rufilabris, Larinus obtusus, Orius
+  niger, Phytocoris populi, Cnephasia pasiuana, Eusphalerum pallens,
+  Hylaeus difformis, Hypera viciae, Nemophora cupriacella, Empis
+  prodromus, Tephritis neesii, Terellia longicauda, Sideridis rivularis*
+- ambiguous, close congener present in Germany or unnamed BOLD BIN (5):
+  *Stenotus binotatus, Ozirhincus anthemidis, Stictopleurus
+  punctatonervosus* (per-OTU: nearest is *S. minutus*, absent from DE,
+  tied with an unnamed *Stictopleurus* sp.)*, Crambus lathoniellus* (vs
+  *C. pascuella*), *Olibrus millefolii* (vs *O. aeneus*)
+- untestable, no congener among the hits (6): *Anastrangalia
+  sanguinolenta, Malvapion malvae, Fabogethes nigrescens, Acanthiophilus
+  helianthi, Pontoturania posterana, Rhagonycha fulva*
+
+Per-OTU results can mix within one taxon (*E. distinctaria*: 6 OTUs
+clear_gap, 103 no_congener_in_hits); a per-taxon summary should take the
+most informative OTU. Only 7 of 167 no-congener OTUs had every hit equal
+to the called species (`hits_saturated_by_species`, i.e. a
+max_hits_per_query cutoff); the rest genuinely had no congener in the
+hit list.
+
+### Open: GBIF "> 0 records" is too lax a range test
+
+Re-running the mock community as if it were a German sample (GBIF first,
+then congener_check) showed *Catocala aholibah*, a North American moth,
+passing as `range_plausible` on a single German GBIF record. A minimum
+country count can't fix this without losing real taxa: barcode_71's
+*Cephalops obtusinervis* (1,073 reads, 9.3% gap) also has exactly 1
+German record. The share of a species' global records falling in the
+sample's continent separates them cleanly on the cases checked:
+
+| species | DE | Europe | global | Europe share |
+|---|---|---|---|---|
+| *Catocala aholibah* (wrong, mock) | 1 | 1 | 1,742 | 0.1% |
+| *Tabanus sapporoenus* (wrong, mock) | 0 | 0 | 59 | 0% |
+| *Aromia bungii* (invasive) | 5 | 32 | 1,523 | 2.1% |
+| *Ozirhincus anthemidis* | 3 | 7 | 69 | 10% |
+| *Fabogethes nigrescens* | 13 | 60 | 219 | 27% |
+| *Cephalops obtusinervis* | 1 | 88 | 92 | 96% |
+| *Empis prodromus* | 3 | 366 | 369 | 99% |
+
+Not yet implemented -- eight cases is too few to set a threshold on.

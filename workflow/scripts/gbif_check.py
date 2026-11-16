@@ -43,6 +43,7 @@ import csv
 import fcntl
 import http.client
 import json
+import re
 import sys
 import time
 import urllib.error
@@ -139,6 +140,15 @@ def resolve_name(name, cache):
     return entry
 
 
+BINOMIAL = re.compile(r"^[A-Z][a-z]+ [a-z][a-z-]+$")
+
+
+def is_binomial(name):
+    """A plain 'Genus epithet' name -- not a BOLD/BIOUG placeholder, 'sp.',
+    'cf.', subgenus-in-parentheses, or environmental-sample label."""
+    return bool(name) and bool(BINOMIAL.match(name))
+
+
 def occurrence_count(usage_key, country, cache):
     cache_key = f"{usage_key}:{country}"
     if cache_key in cache:
@@ -169,12 +179,29 @@ def classify(rank, taxon, country, name_cache, occ_cache):
     if matched_rank is None:
         # matched at order-or-coarser -- too broad to be a useful identification.
         return rank, taxon, "name_unresolved", ""
-    current = matched_rank if RANK_LEVEL[matched_rank] < RANK_LEVEL[rank] else rank
 
     usage_key_by_rank = {"species": match["usageKey"], "genus": match["genusKey"],
                           "family": match["familyKey"]}
     name_by_rank = {"species": match["canonicalName"], "genus": match["genus"],
                      "family": match["family"]}
+
+    # A real binomial that GBIF's backbone simply doesn't contain (matched only
+    # to its genus) is a GBIF NAME gap, not range evidence -- the genetic call
+    # stands. Confirmed on a real case: barcode_71 "Teucriogethes obscurus"
+    # (100% identity, 10.7% gap to the nearest congener) came back
+    # HIGHERRANK -> genus Teucriogethes and was reported demoted_to_genus, as
+    # if the species were absent from Germany, when GBIF just didn't know the
+    # name. Placeholders ("Cecidomyiidae sp. BOLD-...") are NOT binomials and
+    # still go through the coarser-rank path below, which is correct for them.
+    # Only the genus range is checkable here; if the genus itself has no
+    # records in-country, fall through to the normal demotion path.
+    if (rank == "species" and matched_rank == "genus" and is_binomial(taxon)
+            and match.get("genus") == taxon.split()[0] and match.get("genusKey")):
+        genus_count = occurrence_count(match["genusKey"], country, occ_cache)
+        if genus_count > 0:
+            return rank, taxon, "species_not_in_gbif", genus_count
+
+    current = matched_rank if RANK_LEVEL[matched_rank] < RANK_LEVEL[rank] else rank
 
     while current is not None:
         usage_key = usage_key_by_rank.get(current)
