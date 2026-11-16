@@ -30,6 +30,17 @@ check to be informative, same reasoning CHECKED_RANKS already applies).
 The original LCA rank/taxon are always kept alongside (`rank`/`taxon`,
 untouched) so a demotion is visible, never a silent substitution.
 
+Continent share (range_marginal): "> 0 in-country records" alone is too
+lax. Real case: the mock community's Catocala aholibah, a North American
+moth and a known-wrong call, has exactly 1 German GBIF record and passed.
+A higher minimum count can't fix that without losing real taxa (barcode_71
+Cephalops obtusinervis also has exactly 1 German record). What separates
+them is the share of the taxon's global records in the sample's continent
+(C. aholibah 0.1% in Europe, Cephalops 96%). Below --min-continent-share
+the call is flagged range_marginal -- rank and taxon unchanged, a flag
+only: a cosmopolitan species genuinely present in an under-recorded region
+(Madagascar) can also have a tiny continent share. Threshold provisional.
+
 A zero count at the FINAL reported rank is still a flag, not a rejection
 -- GBIF coverage is uneven (Madagascar in particular is under-sampled
 relative to Germany) -- surfaced for a human to look at rather than
@@ -160,11 +171,34 @@ def occurrence_count(usage_key, country, cache):
     return count
 
 
+def scoped_count(usage_key, cache, **scope):
+    """Occurrence count for a taxon under an arbitrary filter (continent=...,
+    or none for the global total). Cached alongside the country counts."""
+    cache_key = f"{usage_key}:" + ",".join(f"{k}={v}" for k, v in sorted(scope.items()))
+    if cache_key in cache:
+        return cache[cache_key]
+    data = http_get_json(f"{GBIF}/occurrence/search",
+                          {"taxonKey": usage_key, "limit": 0, **scope})
+    cache[cache_key] = data.get("count", 0)
+    return cache[cache_key]
+
+
+def continent_share(usage_key, continent, occ_cache):
+    """Fraction of a taxon's global GBIF records that fall in `continent`;
+    None if the taxon has no records at all."""
+    total = scoped_count(usage_key, occ_cache)
+    if not total:
+        return None
+    return scoped_count(usage_key, occ_cache, continent=continent) / total
+
+
 def classify(rank, taxon, country, name_cache, occ_cache):
-    """Returns (reported_rank, resolved_taxon, gbif_status, gbif_occurrence_count)."""
+    """Returns (reported_rank, resolved_taxon, gbif_status, gbif_occurrence_count,
+    usage_key_checked) -- the last is the GBIF key the range check passed on
+    (None if nothing passed), for the continent-share check in main()."""
     match = resolve_name(taxon, name_cache)
     if match["matchType"] in ("NONE", None) or match["usageKey"] is None:
-        return rank, taxon, "name_unresolved", ""
+        return rank, taxon, "name_unresolved", "", None
 
     # GBIF's own match can land at a rank COARSER than what we asked about
     # (matchType HIGHERRANK) -- confirmed on a real case: querying
@@ -178,7 +212,7 @@ def classify(rank, taxon, country, name_cache, occ_cache):
     matched_rank = GBIF_RANK.get((match.get("rank") or "").upper())
     if matched_rank is None:
         # matched at order-or-coarser -- too broad to be a useful identification.
-        return rank, taxon, "name_unresolved", ""
+        return rank, taxon, "name_unresolved", "", None
 
     usage_key_by_rank = {"species": match["usageKey"], "genus": match["genusKey"],
                           "family": match["familyKey"]}
@@ -199,7 +233,7 @@ def classify(rank, taxon, country, name_cache, occ_cache):
             and match.get("genus") == taxon.split()[0] and match.get("genusKey")):
         genus_count = occurrence_count(match["genusKey"], country, occ_cache)
         if genus_count > 0:
-            return rank, taxon, "species_not_in_gbif", genus_count
+            return rank, taxon, "species_not_in_gbif", genus_count, match["genusKey"]
 
     current = matched_rank if RANK_LEVEL[matched_rank] < RANK_LEVEL[rank] else rank
 
@@ -212,14 +246,14 @@ def classify(rank, taxon, country, name_cache, occ_cache):
             # Family-or-coarser is too broad for a country-occurrence check to
             # be informative -- same reasoning CHECKED_RANKS applies elsewhere.
             status = "range_plausible" if current == rank else "demoted_to_family"
-            return current, name_by_rank[current], status, ""
+            return current, name_by_rank[current], status, "", None
         count = occurrence_count(usage_key, country, occ_cache)
         if count > 0:
             status = "range_plausible" if current == rank else f"demoted_to_{current}"
-            return current, name_by_rank[current], status, count
+            return current, name_by_rank[current], status, count, usage_key
         current = NEXT_COARSER.get(current)
 
-    return rank, taxon, "range_implausible", 0
+    return rank, taxon, "range_implausible", 0, None
 
 
 def main():
@@ -228,6 +262,12 @@ def main():
                      help="lca.py output: otu, rank, taxon, best_identity, n_hits_in_margin")
     ap.add_argument("--country", required=True,
                      help="ISO 3166-1 alpha-2 code for the sample's collection site (DE, MG, ...)")
+    ap.add_argument("--continent", default=None,
+                     help="GBIF continent enum for the sample's country (EUROPE, AFRICA, ...); "
+                          "enables the continent-share check")
+    ap.add_argument("--min-continent-share", type=float, default=0.01,
+                     help="flag range_marginal when less than this fraction of the "
+                          "taxon's global records fall in --continent")
     ap.add_argument("--cache-dir", required=True, type=Path)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
@@ -250,22 +290,34 @@ def main():
                     row["resolved_taxon"] = taxon
                     row["gbif_status"] = "not_checked"
                     row["gbif_occurrence_count"] = ""
+                    row["gbif_continent_share"] = ""
                     rows_out.append(row)
                     continue
 
-                reported_rank, resolved_taxon, status, count = classify(
+                reported_rank, resolved_taxon, status, count, checked_key = classify(
                     rank, taxon, args.country, name_cache, occ_cache)
+                share = ""
+                if args.continent and checked_key is not None:
+                    frac = continent_share(checked_key, args.continent, occ_cache)
+                    if frac is not None:
+                        share = f"{frac:.4f}"
+                        if frac < args.min_continent_share:
+                            # in-country records exist, but almost all of the
+                            # taxon's records are elsewhere -- see module docstring
+                            status = "range_marginal"
                 row["reported_rank"] = reported_rank
                 row["resolved_taxon"] = resolved_taxon
                 row["gbif_status"] = status
                 row["gbif_occurrence_count"] = count
+                row["gbif_continent_share"] = share
                 rows_out.append(row)
 
         save_cache(name_cache_path, name_cache)
         save_cache(occ_cache_path, occ_cache)
 
     fieldnames = ["otu", "rank", "taxon", "best_identity", "n_hits_in_margin",
-                  "reported_rank", "resolved_taxon", "gbif_status", "gbif_occurrence_count"]
+                  "reported_rank", "resolved_taxon", "gbif_status", "gbif_occurrence_count",
+                  "gbif_continent_share"]
     with open(args.out, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames, delimiter="\t")
         writer.writeheader()
@@ -273,9 +325,11 @@ def main():
 
     n_demoted = sum(1 for r in rows_out if r["gbif_status"].startswith("demoted_"))
     n_implausible = sum(1 for r in rows_out if r["gbif_status"] == "range_implausible")
+    n_marginal = sum(1 for r in rows_out if r["gbif_status"] == "range_marginal")
     print(f"{len(rows_out)} OTUs checked, {n_demoted} demoted (range-implausible at their "
           f"original rank, plausible one rank coarser), {n_implausible} still flagged "
-          f"range_implausible with no plausible coarser rank -> {args.out}", file=sys.stderr)
+          f"range_implausible with no plausible coarser rank, {n_marginal} range_marginal "
+          f"(continent share < {args.min_continent_share}) -> {args.out}", file=sys.stderr)
 
 
 if __name__ == "__main__":

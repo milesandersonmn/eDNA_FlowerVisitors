@@ -9,7 +9,9 @@ never a silent drop:
   parse_sizes / total_read_support)
 - the LCA identity ceiling (already baked into `rank`/`taxon` by lca.py --
   nothing extra to check here, the rank itself already reflects it)
-- GBIF range plausibility (gbif_status, when a .gbif.tsv is given)
+- GBIF range plausibility (gbif_status, when a .gbif.tsv is given):
+  range_implausible, or range_marginal (in-country records exist but the
+  taxon's records are overwhelmingly on another continent)
 - whether the OTU's representative was polished (racon/medaka) or passed
   through unpolished as a raw read -- an unpolished OTU's identity, and so
   its identity-capped rank, mostly reflects basecall error
@@ -59,6 +61,10 @@ def classify(total_reads, gbif_status, representative, min_reads_high):
         reasons.append("below_read_floor")
     if gbif_status == "range_implausible":
         reasons.append("range_implausible")
+    if gbif_status == "range_marginal":
+        # in-country records exist but almost all of the taxon's records are on
+        # another continent -- see gbif_check.py's docstring (Catocala aholibah)
+        reasons.append("range_marginal")
     if representative == "unpolished":
         reasons.append("unpolished_representative")
     confidence = "high" if not reasons else "low"

@@ -208,6 +208,21 @@ country_iso:
   Germany: DE
   Madagascar: MG
 
+# --- GBIF continent for each country, and the continent-share range flag ---
+# gbif_plausibility flags a call range_marginal (flag only, rank unchanged)
+# when in-country records exist but less than min_continent_share of the
+# taxon's GLOBAL records fall in this continent. PROVISIONAL threshold: the
+# mock community's known-wrong Catocala aholibah sits at 0.1% Europe share on
+# a single German record; real barcode_71 calls checked so far sit far higher
+# (see docs/taxonomy_diagnostics.md for the per-species shares). Risk on the
+# other side: a cosmopolitan species truly present in an under-recorded
+# region (Madagascar) can also have a tiny share -- hence flag, not demote.
+country_continent:
+  Germany: EUROPE
+  Madagascar: AFRICA
+gbif:
+  min_continent_share: 0.01
+
 # --- NCBI E-utilities contact ---
 # Required by NCBI for bulk/automated use (reference DB build + the on-demand
 # accession->taxid->lineage lookups lca.py does per BLAST hit). Sent only to

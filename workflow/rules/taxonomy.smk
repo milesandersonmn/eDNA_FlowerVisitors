@@ -151,6 +151,8 @@ rule gbif_plausibility:
         "results/taxonomy/{barcode}/{amplicon}.gbif.tsv",
     params:
         country=lambda wc: config["country_iso"][samples.loc[wc.barcode, "country"]],
+        continent=lambda wc: config["country_continent"][samples.loc[wc.barcode, "country"]],
+        min_continent_share=config["gbif"]["min_continent_share"],
     log:
         "results/logs/gbif_plausibility/{barcode}_{amplicon}.log",
     conda:
@@ -160,6 +162,8 @@ rule gbif_plausibility:
         python workflow/scripts/gbif_check.py \
             --taxonomy-tsv {input.taxonomy} \
             --country {params.country} \
+            --continent {params.continent} \
+            --min-continent-share {params.min_continent_share} \
             --cache-dir results/.gbif_cache \
             --out {output} \
             > {log} 2>&1

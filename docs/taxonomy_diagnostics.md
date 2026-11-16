@@ -157,4 +157,13 @@ sample's continent separates them cleanly on the cases checked:
 | *Cephalops obtusinervis* | 1 | 88 | 92 | 96% |
 | *Empis prodromus* | 3 | 366 | 369 | 99% |
 
-Not yet implemented -- eight cases is too few to set a threshold on.
+Implemented as a flag, not a demotion: `gbif_status = range_marginal`
+when the Europe (or, for Madagascar, Africa) share is below
+`gbif.min_continent_share` (0.01); `confidence_tier` adds
+`range_marginal` to `confidence_reason`. Checked against every genus- and
+species-level name in the mock community (run as if German) and
+barcode_71, 91 names: the only one below 10% is *Catocala aholibah*
+(0.06%); the next lowest is *Ozirhincus anthemidis* (10.1%), then several
+gall-midge genera (10-11%). No barcode_71 call is flagged. The threshold
+is still provisional; the obvious untested risk is a cosmopolitan species
+in an under-recorded region (Madagascar samples).
