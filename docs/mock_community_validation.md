@@ -131,6 +131,9 @@ being well represented in the reference DB. The genus cap is still the
 right call, but this is worth checking against the tube specimens: it
 could mean the barcode region genuinely doesn't separate these species,
 or that one of the specimens is actually *L. albipes*.
+**Resolved (2026-11-30):** these *Lasioglossum* species are hard to
+separate morphologically, so genus is accepted as the right level and the
+calls are scored as correct at genus.
 
 *Lasioglossum calceatum* itself also surfaces separately at species level
 in one replicate (mock09, 7 reads) -- **this is the real tube ingredient
@@ -148,25 +151,39 @@ genuinely informative -- just about *other* runs/contexts, where
 it as a contamination risk worth flagging **in the field samples**
 specifically, not something this mock community itself demonstrates.
 
-**Likely a specimen mislabeling, not a pipeline or reference-DB issue.**
+**The "*Rhagio*" slot contains *Eupeodes* DNA and no *Rhagio* DNA.**
 The ground-truth sheet's row 6 ("snipe fly," Rhagionidae, *Rhagio
 scolopaceus*) does not match what the data shows. `Eupeodes` (Syrphidae,
 a hoverfly) is the single most abundant, most consistent taxon in the
-entire dataset -- 10/10 replicates, 1,286 reads, 99.8% mean identity.
-Checked *Rhagio scolopaceus* directly in the raw reads (targeted BLAST
-against just the relevant reference records, all 54,890 raw reads): it
-does get hits, but only 331 reads at a much weaker 72.9-95.6% identity
-range (median 84%), nowhere near *Eupeodes*'s signal. The simplest
-explanation is that this tube's specimen was a hoverfly misidentified as
-a snipe fly at collection (Hanno's collection, per the colleague's email --
-not something sequenced or analyzed here), not a primer or reference-
-database problem on our end. Flagging this as a hypothesis about someone
-else's specimen identification, not a confirmed fact -- worth raising
-with the colleague rather than stating as settled. It also only reaches
-genus because its dominant best-matching reference is an unnamed BOLD
-placeholder record (*Eupeodes sp. BIOUG21051-A11*, with a minority of
-reads on *E. aberrantis*) -- the LCA can't name a species the reference
-itself doesn't name.
+entire dataset (10/10 replicates). The lab is confident the specimen is
+correctly identified as *R. scolopaceus* (2026-11-30), so the open
+question is what DNA reached the pool from that tube, not the specimen's
+identity. Checked (2026-11-30):
+
+- **No *Rhagio* reads.** All 54,890 raw reads BLASTed against 1,125
+  *Rhagio* COI references (3 *R. scolopaceus*): only 82 reads come within
+  90% of any *Rhagio*, and BLASTed against the full database every one of
+  them best-matches something else (mostly *Zodion* and other Diptera).
+  The earlier "331 reads at 72.9-95.6%" were these cross-hits, not
+  *Rhagio*. This search is primer-independent.
+- **The signal is genuinely *Eupeodes*.** The polished consensus is a 100%
+  match to several independent *Eupeodes* references and 93% to
+  *R. scolopaceus* over the same region, so it is not a mislabelled
+  *Rhagio* reference.
+- **Primer fit is not the cause.** mlCOIintR and CO1-CFMRa match *Rhagio*
+  references with 0-1 mismatches, as well as they match *Eupeodes*.
+- **Earlier sheet versions describe this slot as a hoverfly.** The first
+  version of the mock sheet (downloaded 2026-10-08) reads "hoverfly |
+  Syrphidae | Rhagiomidae"; the genus/species names first appear in the
+  2026-11-03 version.
+
+Remaining explanations: a hoverfly was the specimen actually extracted for
+this slot, an extract/tube mix-up, or a failed *Rhagio* extraction plus
+*Eupeodes* contamination. Raised with the lab.
+
+It only reaches genus because the consensus ties at 100% between
+*E. lapponicus* (4 references) and *E. aberrantis* (plus an unnamed BOLD
+record); COI does not separate them over this ~160 bp fragment.
 
 **Genus-level, best match is a sister species of the input.** *Tabanus*
 (input: *T. sudeticus*): 10/10 replicates, 418 reads, ~99.9% identity, but
@@ -179,6 +196,9 @@ specimen is actually *T. bovinus*. A separate species-level call,
 *Tabanus sapporoenus* (4/10, 32 reads), best-matches *T. sapporoenus* at
 99.4-100% -- presumably the same input organism hitting a closely
 similar reference, not an independent detection; unresolved.
+**Resolved (2026-11-30):** *T. bovinus* and *T. sudeticus* are hard to
+separate morphologically, so the genus call is accepted and scored as
+correct at genus.
 
 **Other best-match observations.** The 31 bare-genus `Bombus` reads in
 mock06 best-match *Bombus humilis*, which is not in the mock community;
@@ -254,10 +274,14 @@ the three hit the right gene almost exclusively: *Anthophora plumipes*
 *Andrena flavipes* 16S-hit reads, checked directly against this project's
 actual 16S primer pair (`InsF`/`InsR`): zero of 110 contain even a loose
 match, in either orientation, and these reads run 197-277 bp, outside the
-`Ins_16S` amplicon's 120-180 bp expected window. Most likely explanation:
-these three tubes' PCRs used a different primer combination than the main
-panel. Needs the colleague to confirm which primers were actually used
-for these three tubes to close out definitively.
+`Ins_16S` amplicon's 120-180 bp expected window.
+
+**Superseded (2026-11-30).** The explanation first given here -- that
+these tubes were amplified with a different primer combination -- is
+ruled out: the lab used the same primers for every sample. The cause is
+the library kit; see "The mock was sequenced with a rapid (transposase)
+library kit" below. *Anthophora plumipes* has since been recovered through
+single-primer reads.
 
 *Halictus sexcinctus* is the one genuine true negative in this group --
 zero raw reads, consistent with a real pooling/input absence rather than
@@ -303,8 +327,8 @@ bins. Recovery is 488-1,225 reads per replicate (7,320 total).
 So *Anthophora plumipes* was not missing because of its primers: its
 reads carry one panel primer (`mlCOIintR`), and the pipeline was
 discarding them. *Andrena flavipes* and *Leptoglossus occidentalis* are
-still absent: their only panel primer (`HymCOIF`) has no consistent
-position in their reads, so no window forms.
+still absent: almost none of their reads keep a panel primer, because the
+mock library was fragmented (next section).
 
 Cost: more low-read wrong names (14 -> about 46 distinct wrong names
 across all calls; almost all 1-2 read unpolished family calls), and three
@@ -319,6 +343,41 @@ new high-confidence wrong names:
   query-coverage filter drops them and the LCA falls back to 87.5% hits
   that happen to be Psychodidae. A general weakness of the coverage
   filter on single-primer reads, which can carry non-target sequence.
+
+## The mock was sequenced with a rapid (transposase) library kit
+
+Found 2026-11-30 while checking why *A. flavipes* and *Leptoglossus*
+reads lack panel primers even though the same primers were used for all
+samples.
+
+- 34,983 of 54,890 mock reads (64%) carry
+  `GTTTTCGCATTTATCGTGAAACGCTTTCGCGTTTTTCGTGCGCCGCTTCA` near one end. This
+  matches the flank of Oxford Nanopore's rapid barcoding adapter (from
+  memory of ONT's adapter sequences; to be confirmed with the lab). It was
+  not trimmed by basecalling. Barcode 71 has none in its first 200,000
+  reads: the field runs are native barcoding (SQK-NBD114-96).
+- In *Catocala sponsa* reads, the point where this adapter joins the COI
+  falls anywhere from reference position 0 to 650, with a peak at the
+  amplicon end -- the signature of random transposase fragmentation.
+- Fragmentation strips primers. Even *Catocala* keeps both primers in only
+  ~7% of its aligned reads (106 of 1,624) and neither in ~40%.
+
+Consequences:
+
+- *Leptoglossus* (35 reads): ~2 intact pairs expected at *Catocala*'s
+  rate, 0 seen -- consistent with fragmentation alone.
+- *A. flavipes* (205 reads): ~13 expected, 0 seen -- fragmentation explains
+  most but probably not all of it; something species-specific remains.
+- The mock does not model the field data's read structure. Detection rates
+  and read counts from the mock are likely pessimistic for field samples,
+  whose amplicons are ligated intact, and the large single-primer gains on
+  the mock are partly a fragmentation effect.
+- The thesis text says RBK114 (rapid); that may be correct for the mock
+  run, while the field runs are NBD114.
+
+Fair score: 16 of the 18 species whose DNA was sequenced are detected
+(*Andrena* sp. never amplified, *Halictus sexcinctus* was not in the
+pool); the 2 misses are lost to fragmentation.
 
 ## What this means for calibration
 
@@ -385,21 +444,15 @@ Worth a per-taxon aggregation pass in a future version; noted, not built.
 
 ## Open items
 
-- Confirm which primers were actually used for the *Andrena flavipes* and
-  *Leptoglossus occidentalis* tubes (*Anthophora plumipes* is now
-  recovered through single-primer reads; see above).
+- Confirm the library kit used for the mock run (rapid RBK114 vs native
+  NBD114), and whether amplicons were pooled before or after barcoding.
 - Ask whether the bee specimens were checked for conopid parasitoids
   (*Zodion cinereum* signal).
-- Raise the *Eupeodes*/*Rhagio scolopaceus* mismatch with the colleague --
-  possible specimen misidentification at collection, not yet confirmed.
+- Ask which specimen was physically extracted for slot 6 ("*Rhagio*"), and
+  why the first sheet version called it a hoverfly (Syrphidae).
 - Trace which name *Ochropleura plecta*'s reads are actually landing
   under in the pipeline output (38% carry a real primer, so it's being
   processed, just likely mis-called).
-- Check the *Tabanus* (best match *T. bovinus*, input labeled
-  *T. sudeticus*) and *Lasioglossum* (best match *L. albipes*, inputs
-  labeled *calceatum*/*leucozonium*) specimens -- marker limitation or
-  specimen identity? Both sister/near species are in the reference DB,
-  so these are not reference gaps.
 - Decide how unpolished OTUs should be handled for taxonomy: lowering
   `polish.min_reads` below 3 can't help (a 1-2 read cluster has nothing
   to build a consensus from), so the options are reporting them at their
