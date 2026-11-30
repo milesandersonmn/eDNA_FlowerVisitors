@@ -152,6 +152,11 @@ polish:
 taxonomy:
   genus_identity: 0.97
   species_identity: 0.99
+  # Below this best-hit identity even a family name is unreliable: on the
+  # mock community, family calls under ~84% identity were right at most 2
+  # in 3 times, 82% at 84-86%, >= 96% from 90%. Capped at order instead.
+  # Provisional: calibrated on HAC-basecalled mock reads only.
+  family_identity: 0.85
   lca_margin: 0.005       # hits within this identity of the best form the LCA set
   # Query coverage per BLAST hit (blastn -outfmt qcovhsp), not just identity --
   # same coverage-blindness lesson as clustering.aL and dedup.min_coverage
@@ -159,6 +164,11 @@ taxonomy:
   # over its own small span must not anchor a species-level call. Matches
   # dedup's own threshold rather than inventing a new number.
   min_query_coverage: 0.80
+  # Hits with coverage in [min_partial_coverage, min_query_coverage) can't
+  # anchor a call but join the LCA set when as close as the best full-
+  # coverage hit, so a contradicting partial hit coarsens the call instead
+  # of being ignored (mock: Bombylius reads were being named Psychodidae).
+  min_partial_coverage: 0.50
   max_hits_per_query: 50  # blastn -max_target_seqs: enough for the LCA margin
                            # to see real ties, without pulling every one of a
                            # well-represented species' many redundant records

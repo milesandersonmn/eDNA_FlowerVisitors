@@ -10,7 +10,8 @@ Two independent mechanisms combine to produce the final call:
   the same name. This is what resolves ties/near-ties among close hits.
 - Identity ceiling: best-hit identity caps how fine a rank can EVER be
   claimed (>= species_identity -> species possible, >= genus_identity ->
-  genus possible, otherwise family-or-coarser only), independent of how
+  genus possible, >= family_identity -> family possible, otherwise
+  order-or-coarser only), independent of how
   well the within-margin hits agree with each other. A single ~95%-identity
   best hit shouldn't be called to species just because nothing else beat it.
 The final rank is whichever of the two is COARSER -- neither mechanism can
@@ -20,7 +21,11 @@ Query coverage is checked per hit (config taxonomy.min_query_coverage,
 matching the project's established dedup/-aL coverage-blindness lesson --
 see docs/cluster_polish_diagnostics.md and cross_bin_dedup.py): a short
 partial alignment that happens to be high-identity over its own short span
-must not be allowed to anchor a species-level call.
+must not be allowed to anchor a species-level call. Hits between
+min_partial_coverage and min_query_coverage can't anchor a call either,
+but they do join the LCA set when they are as close as the best
+full-coverage hit, so a contradicting partial hit coarsens the call
+instead of being silently ignored (see main()).
 
 Taxonomy per hit is resolved ON DEMAND (accession -> taxid -> lineage via
 NCBI E-utilities), not baked into the reference DB build -- the set of
@@ -231,11 +236,16 @@ def lca_of(lineages):
     return None, None
 
 
-def rank_ceiling(best_identity, species_identity, genus_identity):
+def rank_ceiling(best_identity, species_identity, genus_identity, family_identity):
     if best_identity >= species_identity:
         return "species"
     if best_identity >= genus_identity:
         return "genus"
+    if best_identity < family_identity:
+        # Below family_identity even a family name is unreliable: on the mock
+        # community, family calls under ~84% identity were right at most 2 in
+        # 3 times (>= 96% right from 90%). Cap at order instead.
+        return "order"
     # Below even genus_identity: family-or-coarser only (per module docstring).
     # NOT None -- coarser() treats None as "unrestricted," which silently let
     # low-identity hits through at whatever rank the margin happened to agree
@@ -280,7 +290,16 @@ def main():
     ap.add_argument("--lca-margin", type=float, required=True)
     ap.add_argument("--species-identity", type=float, required=True)
     ap.add_argument("--genus-identity", type=float, required=True)
+    # Defaults mirror config/config.yaml (taxonomy.family_identity /
+    # taxonomy.min_partial_coverage); rule lca_assign always passes the
+    # config values explicitly.
+    ap.add_argument("--family-identity", type=float, default=0.85,
+                     help="below this best-hit identity the call is capped at order")
     ap.add_argument("--min-query-coverage", type=float, required=True)
+    ap.add_argument("--min-partial-coverage", type=float, default=0.50,
+                     help="hits below --min-query-coverage but at or above this can't "
+                          "anchor a call, but still join the LCA set when their "
+                          "identity is within the margin of the best full-coverage hit")
     ap.add_argument("--cache-dir", required=True, type=Path)
     ap.add_argument("--email", required=True)
     ap.add_argument("--tool", default="eDNA_FlowerVisitors_lca")
@@ -304,17 +323,31 @@ def main():
     acc_cache_path = args.cache_dir / "accession2taxid.json"
     lin_cache_path = args.cache_dir / "taxid2lineage.json"
 
+    # Full-coverage hits anchor the call (best identity, identity ceiling).
+    # Partial hits (min_partial_coverage <= coverage < min_query_coverage)
+    # can't anchor anything, but are no longer ignored outright: a partial
+    # hit at least as close as the best full-coverage hit, pointing at a
+    # different taxon, is real contrary evidence. Ignoring it let the LCA
+    # fall back to a weaker full-coverage hit and name the wrong taxon
+    # (mock community: Bombylius reads at 92% over 70-79% coverage were
+    # dropped, leaving 87.5% Psychodidae hits to name the OTU). Single-
+    # primer reads are prone to this, since they can carry non-target
+    # sequence that lowers coverage without making the match less real.
     hits_by_query = defaultdict(list)
+    partial_by_query = defaultdict(list)
     with open(args.blast_tsv) as fh:
         for line in fh:
             if not line.strip():
                 continue
             qseqid, sseqid, pident, qcovhsp = line.rstrip("\n").split("\t")
-            if float(qcovhsp) / 100.0 < args.min_query_coverage:
-                continue
-            hits_by_query[qseqid].append((clean_sseqid(sseqid), float(pident)))
+            cov = float(qcovhsp) / 100.0
+            if cov >= args.min_query_coverage:
+                hits_by_query[qseqid].append((clean_sseqid(sseqid), float(pident)))
+            elif cov >= args.min_partial_coverage:
+                partial_by_query[qseqid].append((clean_sseqid(sseqid), float(pident)))
 
-    all_accessions = sorted({sseqid for hits in hits_by_query.values() for sseqid, _ in hits})
+    all_accessions = sorted({sseqid for d in (hits_by_query, partial_by_query)
+                             for hits in d.values() for sseqid, _ in hits})
     with CacheLock(acc_cache_path):
         acc_cache = load_cache(acc_cache_path)
         acc_cache = resolve_taxids(all_accessions, acc_cache, args.email, args.tool,
@@ -329,15 +362,22 @@ def main():
         save_cache(lin_cache_path, lin_cache)
 
     rows = []
+    n_partial_conflicts = 0
     for qseqid, hits in hits_by_query.items():
         best_identity = max(pident for _, pident in hits) / 100.0
         within_margin = [h for h in hits
                           if best_identity - (h[1] / 100.0) <= args.lca_margin]
+        partial_in_margin = [h for h in partial_by_query.get(qseqid, [])
+                             if best_identity - (h[1] / 100.0) <= args.lca_margin]
+        if partial_in_margin:
+            n_partial_conflicts += 1
+        within_margin = within_margin + partial_in_margin
         lineages = [lin_cache[str(acc_cache[sseqid])] for sseqid, _ in within_margin
                     if sseqid in acc_cache and str(acc_cache[sseqid]) in lin_cache]
 
         lca_rank, lca_name = lca_of(lineages)
-        ceiling = rank_ceiling(best_identity, args.species_identity, args.genus_identity)
+        ceiling = rank_ceiling(best_identity, args.species_identity, args.genus_identity,
+                               args.family_identity)
         final_rank = coarser(lca_rank, ceiling)
         final_name = lineages[0].get(final_rank) if lineages and final_rank else lca_name
 
@@ -355,7 +395,8 @@ def main():
         for row in rows:
             f.write("\t".join(str(x) for x in row) + "\n")
 
-    print(f"assigned {len(rows)} OTUs -> {args.out}", file=sys.stderr)
+    print(f"assigned {len(rows)} OTUs ({n_partial_conflicts} with partial-coverage hits "
+          f"joining the LCA set) -> {args.out}", file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -96,7 +96,9 @@ rule lca_assign:
         lca_margin=config["taxonomy"]["lca_margin"],
         species_identity=config["taxonomy"]["species_identity"],
         genus_identity=config["taxonomy"]["genus_identity"],
+        family_identity=config["taxonomy"]["family_identity"],
         min_query_coverage=config["taxonomy"]["min_query_coverage"],
+        min_partial_coverage=config["taxonomy"]["min_partial_coverage"],
         workers=config["taxonomy"]["ncbi_workers"],
         email=config["ncbi"]["email"],
         api_key_args=lambda wc: (
@@ -113,7 +115,9 @@ rule lca_assign:
             --lca-margin {params.lca_margin} \
             --species-identity {params.species_identity} \
             --genus-identity {params.genus_identity} \
+            --family-identity {params.family_identity} \
             --min-query-coverage {params.min_query_coverage} \
+            --min-partial-coverage {params.min_partial_coverage} \
             --workers {params.workers} \
             --cache-dir results/.taxonomy_cache \
             --email {params.email} \

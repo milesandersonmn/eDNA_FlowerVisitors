@@ -167,3 +167,46 @@ barcode_71, 91 names: the only one below 10% is *Catocala aholibah*
 gall-midge genera (10-11%). No barcode_71 call is flagged. The threshold
 is still provisional; the obvious untested risk is a cosmopolitan species
 in an under-recorded region (Madagascar samples).
+
+## Family identity floor and partial-coverage hits (`lca.py`)
+
+Two gaps in the rank ceiling, both found on the mock community and
+barcode_71 (2026-11-30).
+
+**No floor below family.** Any best hit under `genus_identity` became a
+family call, however weak: barcode_71 had 106 Epipyropidae OTUs
+(planthopper-parasite moths, essentially absent from Germany) at a median
+78.5% identity. Mock-community family calls by best-hit identity:
+
+| identity | correct | wrong | precision |
+|---|---:|---:|---:|
+| 76-80% | 0 | 6 | 0.00 |
+| 80-84% | 16 | 10 | 0.62 |
+| 84-86% | 32 | 7 | 0.82 |
+| 86-88% | 75 | 10 | 0.88 |
+| 88-90% | 131 | 13 | 0.91 |
+| 90%+ | 1,371 | 46 | 0.97 |
+
+(Conopidae/*Zodion* excluded: possibly real DNA in the pool.) Added
+`taxonomy.family_identity: 0.85`; below it the call is capped at order.
+On barcode_71 this moves 37% of family-rank OTUs (102k reads) to order,
+mostly thrips and gall midges, which already sat at 85-90% because of
+reference gaps. Provisional: the mock is HAC-basecalled, the field data
+fast, so field identities run lower for the same taxa.
+
+**Partial-coverage hits were ignored outright.** Hits below
+`min_query_coverage` (0.80) were dropped before the LCA, so when the true
+best match covered only part of a read, the call fell back to a weaker
+full-coverage hit. Mock example: 17 reads of *Bombylius* matched
+*Bombylius* at 92% over 70-79% coverage; with those dropped, 87.5% hits
+named the OTUs Psychodidae. Now hits with coverage in
+[`min_partial_coverage` (0.50), `min_query_coverage`) cannot anchor a
+call but join the LCA set when within the margin of (or above) the best
+full-coverage hit, so a contradicting partial hit coarsens the call.
+
+Effect on the mock (all 190 bins, reads weighted by support): wrong-name
+reads 179 -> 130; correct reads 8,069 -> 8,053 (the difference moved from
+a correct family to order/class, still correct but coarser); the 17
+Psychodidae reads now read Diptera. 144 OTUs changed: 38 through the
+floor, 106 through partial hits (262 of 3,070 OTUs had partial hits in
+their LCA set).
