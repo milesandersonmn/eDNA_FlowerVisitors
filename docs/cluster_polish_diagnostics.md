@@ -349,7 +349,7 @@ estimate suggests, and are worth acting on before the production run:
   count should get more total work done per wall-clock hour than
   concentrating threads on one barcode at a time (4 single-threaded jobs
   finish 4 bins in the time 1 four-threaded job finishes one bin 2.38x
-  faster) -- consistent with the existing plan (`CLAUDE.md`:
+  faster) -- consistent with the existing plan (project notes:
   "Parallelise across barcodes locally with `--cores`"). Raised as a
   possible optimization (lowering `cluster`/`recluster`'s `threads:` from
   4 to 1-2 so Snakemake's scheduler can pack more concurrent barcode/bin

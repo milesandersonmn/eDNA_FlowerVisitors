@@ -7,7 +7,7 @@ Two modes, run as two separate Snakemake rules sharing this script:
     OTUs. A negative control should have essentially nothing real in it, so
     whatever DOES show up (index hopping / barcode crosstalk / low-level
     contamination -- see Dai et al. on native/ligation barcoding crosstalk,
-    relevant per CLAUDE.md's kit note) sets a real, measured noise floor for
+    relevant to the SQK-NBD114-96 native barcoding kit) sets a real, measured noise floor for
     that amplicon, rather than picking config["clustering"]["min_cluster_size"]
     out of the air. Also records which taxa (if a taxonomy TSV is given)
     appeared in the negative control at all, for the identity-based check.

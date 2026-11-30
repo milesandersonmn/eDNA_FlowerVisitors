@@ -119,7 +119,7 @@ bug fixed. Checked the actual per-OTU identity values directly: several
 hits are **100% identity** and still capped at genus, meaning the LCA
 margin -- not the identity ceiling -- is what's holding the call back:
 multiple *Lasioglossum* species are genuinely too close in COI to
-separate by barcode alone. CLAUDE.md names this exact genus, by name, as
+separate by barcode alone. The project plan names this exact genus, by name, as
 a known shared-barcode case the LCA design was built to handle correctly
 (alongside *Drosophila*), before this mock community ever existed to
 confirm it.
@@ -342,7 +342,7 @@ calls in this dataset:
 
 Two confirmed real detections and one unconfirmed one are **statistically
 indistinguishable** on every signal checked. *Seladonia leucahenea* only
-looks suspicious in isolation because CLAUDE.md already names it as a
+looks suspicious in isolation because the project plan already names it as a
 known alphabetical-tie-adjacent risk, not because any metric here flags
 it over the other two. This is the actual, demonstrated limit of trying
 to build a field-usable threshold from sequence-level statistics alone:
