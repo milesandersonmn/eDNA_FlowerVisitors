@@ -259,6 +259,34 @@ rule confidence_tier:
         """
 
 
+rule taxon_summary:
+    """Per-sample taxon table: pool each taxon's OTUs across all amplicon
+    bins (primer-pair and single-primer) and re-apply the read floor to the
+    pooled total, for taxa with at least one polished OTU. Flags only --
+    see workflow/scripts/taxon_summary.py for the mock/barcode_71 evidence
+    behind the polished restriction."""
+    input:
+        confidence=expand("results/taxonomy/{{barcode}}/{amplicon}.confidence.tsv",
+                          amplicon=AMPLICONS + [f"{p}_incomplete" for p in INCOMPLETE_PRIMERS]),
+        script="workflow/scripts/taxon_summary.py",
+    output:
+        "results/taxonomy/{barcode}/taxon_summary.tsv",
+    params:
+        min_reads_high=config["confidence"]["min_reads_high"],
+    log:
+        "results/logs/taxon_summary/{barcode}.log",
+    conda:
+        "../envs/python.yaml"
+    shell:
+        r"""
+        python {input.script} \
+            --confidence {input.confidence} \
+            --min-reads-high {params.min_reads_high} \
+            --out {output} \
+            > {log} 2>&1
+        """
+
+
 def _negative_control_barcode():
     barcode = config["decontam"]["negative_control_barcode"]
     if not barcode:

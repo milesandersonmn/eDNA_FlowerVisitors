@@ -220,3 +220,27 @@ Effect (final rule, reads weighted by support):
 - barcode_71 primer-pair bins: 87.6k reads family -> order and 17.1k
   family -> class (floor plus partial hits); 33 reads of *C. affinis*
   species -> genus. No other named species changes.
+
+## Per-sample taxon summary (`taxon_summary.py`)
+
+`confidence_tier` judges each OTU alone, so a taxon split over many small
+clusters (several primer bins, plus 1-2 read clusters too small to polish)
+is flagged low everywhere even when the sample holds plenty of its reads.
+`rule taxon_summary` pools each (rank, taxon) across all bins of one
+barcode and re-applies `confidence.min_reads_high` to the pooled total.
+
+Pooling unrestricted would lift too much on fast-basecalled field data:
+on barcode_71, ~50 families made entirely of unpolished single reads
+(several implausible for Germany, e.g. Epipyropidae at 78.5% before the
+family floor). So a taxon with no high-confidence OTU is lifted only if
+its pooled reads reach the floor AND at least one of its OTUs is
+polished; any range_implausible/range_marginal OTU keeps it low.
+
+Mock community, per replicate (rank species/genus/family/order):
+pooling lifts 36 correct names and 5 wrong ones -- all 5 the
+*Zodion*/Conopidae and *Eupeodes* signals, which may be real DNA in the
+pool. barcode_71 (primer-pair bins plus whatever single-primer bins exist
+at run time): 16 taxa lifted, all plausible (e.g. Tephritidae,
+Curculionidae, *Olibrus*, *Phytocoris*, *Campiglossa*). The polished
+guard is weak at the margin -- a taxon can qualify on 3 polished reads
+(Saturniidae: 79 reads, 3 polished) -- and is provisional like the floor.
