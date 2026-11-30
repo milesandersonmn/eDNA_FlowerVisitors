@@ -165,9 +165,10 @@ taxonomy:
   # dedup's own threshold rather than inventing a new number.
   min_query_coverage: 0.80
   # Hits with coverage in [min_partial_coverage, min_query_coverage) can't
-  # anchor a call but join the LCA set when as close as the best full-
-  # coverage hit, so a contradicting partial hit coarsens the call instead
-  # of being ignored (mock: Bombylius reads were being named Psychodidae).
+  # anchor a call but join the LCA set when clearly closer (by more than
+  # lca_margin) than the best full-coverage hit, so a contradicting partial
+  # hit coarsens the call instead of being ignored (mock: Bombylius reads
+  # were being named Psychodidae).
   min_partial_coverage: 0.50
   max_hits_per_query: 50  # blastn -max_target_seqs: enough for the LCA margin
                            # to see real ties, without pulling every one of a

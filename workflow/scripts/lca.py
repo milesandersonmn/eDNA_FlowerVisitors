@@ -23,9 +23,9 @@ see docs/cluster_polish_diagnostics.md and cross_bin_dedup.py): a short
 partial alignment that happens to be high-identity over its own short span
 must not be allowed to anchor a species-level call. Hits between
 min_partial_coverage and min_query_coverage can't anchor a call either,
-but they do join the LCA set when they are as close as the best
-full-coverage hit, so a contradicting partial hit coarsens the call
-instead of being silently ignored (see main()).
+but they do join the LCA set when they are clearly closer (by more than
+the margin) than the best full-coverage hit, so a contradicting partial
+hit coarsens the call instead of being silently ignored (see main()).
 
 Taxonomy per hit is resolved ON DEMAND (accession -> taxid -> lineage via
 NCBI E-utilities), not baked into the reference DB build -- the set of
@@ -299,7 +299,7 @@ def main():
     ap.add_argument("--min-partial-coverage", type=float, default=0.50,
                      help="hits below --min-query-coverage but at or above this can't "
                           "anchor a call, but still join the LCA set when their "
-                          "identity is within the margin of the best full-coverage hit")
+                          "identity beats the best full-coverage hit by more than the margin")
     ap.add_argument("--cache-dir", required=True, type=Path)
     ap.add_argument("--email", required=True)
     ap.add_argument("--tool", default="eDNA_FlowerVisitors_lca")
@@ -326,7 +326,7 @@ def main():
     # Full-coverage hits anchor the call (best identity, identity ceiling).
     # Partial hits (min_partial_coverage <= coverage < min_query_coverage)
     # can't anchor anything, but are no longer ignored outright: a partial
-    # hit at least as close as the best full-coverage hit, pointing at a
+    # hit clearly closer than the best full-coverage hit, pointing at a
     # different taxon, is real contrary evidence. Ignoring it let the LCA
     # fall back to a weaker full-coverage hit and name the wrong taxon
     # (mock community: Bombylius reads at 92% over 70-79% coverage were
@@ -367,8 +367,15 @@ def main():
         best_identity = max(pident for _, pident in hits) / 100.0
         within_margin = [h for h in hits
                           if best_identity - (h[1] / 100.0) <= args.lca_margin]
+        # Only a partial hit CLEARLY closer than the best full-coverage hit
+        # (by more than the margin) counts: it shows the full-coverage hits
+        # missed the true closest relative. A partial hit merely as close
+        # adds nothing -- it matches over a shorter span and says nothing
+        # about the uncovered part, where species can differ (barcode_71:
+        # a 72%-coverage Calocoris alpestris reference identical over its
+        # span was demoting 5,572 reads of 100%-identity C. affinis to genus).
         partial_in_margin = [h for h in partial_by_query.get(qseqid, [])
-                             if best_identity - (h[1] / 100.0) <= args.lca_margin]
+                             if (h[1] / 100.0) - best_identity > args.lca_margin]
         if partial_in_margin:
             n_partial_conflicts += 1
         within_margin = within_margin + partial_in_margin

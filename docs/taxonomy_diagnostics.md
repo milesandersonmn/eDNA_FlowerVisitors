@@ -201,12 +201,22 @@ full-coverage hit. Mock example: 17 reads of *Bombylius* matched
 *Bombylius* at 92% over 70-79% coverage; with those dropped, 87.5% hits
 named the OTUs Psychodidae. Now hits with coverage in
 [`min_partial_coverage` (0.50), `min_query_coverage`) cannot anchor a
-call but join the LCA set when within the margin of (or above) the best
-full-coverage hit, so a contradicting partial hit coarsens the call.
+call but join the LCA set when they are clearly closer -- by more than
+`lca_margin` -- than the best full-coverage hit, so a contradicting partial
+hit coarsens the call.
 
-Effect on the mock (all 190 bins, reads weighted by support): wrong-name
-reads 179 -> 130; correct reads 8,069 -> 8,053 (the difference moved from
-a correct family to order/class, still correct but coarser); the 17
-Psychodidae reads now read Diptera. 144 OTUs changed: 38 through the
-floor, 106 through partial hits (262 of 3,070 OTUs had partial hits in
-their LCA set).
+A first version let partial hits join when merely *as close* as the best
+full-coverage hit. That was wrong: on barcode_71 a 72%-coverage
+*Calocoris alpestris* reference, identical over its short span, demoted
+5,572 reads of 100%-identity *C. affinis* to genus. A partial hit that is
+only as close says nothing about the uncovered part of the read, where
+species can differ; only a clearly closer partial hit shows the
+full-coverage set missed the real closest relative.
+
+Effect (final rule, reads weighted by support):
+
+- Mock, all 190 bins: wrong-name reads 179 -> 132; correct reads 8,069 ->
+  8,071; the 17 Psychodidae reads now read Diptera (correct, coarser).
+- barcode_71 primer-pair bins: 87.6k reads family -> order and 17.1k
+  family -> class (floor plus partial hits); 33 reads of *C. affinis*
+  species -> genus. No other named species changes.
