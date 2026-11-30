@@ -5,7 +5,11 @@ import pandas as pd
 
 configfile: "config/config.yaml"
 
-samples = pd.read_table(config["samples"], dtype=str).set_index("barcode", drop=False)
+# keep_default_na=False: "N/A" in samples.tsv is a deliberate value (no
+# collection site, e.g. the mock community), not missing data -- pandas'
+# default would turn it into NaN, indistinguishable from an empty cell.
+samples = pd.read_table(config["samples"], dtype=str,
+                        keep_default_na=False).set_index("barcode", drop=False)
 BARCODES = samples["barcode"].tolist()
 AMPLICONS = list(config["amplicons"].keys())
 

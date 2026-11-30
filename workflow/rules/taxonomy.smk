@@ -174,6 +174,17 @@ rule gbif_plausibility:
         """
 
 
+NO_SITE = "N/A"  # samples.tsv country for samples with no collection site
+
+
+def _has_site(barcode):
+    """False only for an explicit "N/A" country (lab-made mock community).
+    An empty or unrecognised country is not "no site": it still fails
+    loudly at the config["country_iso"] lookup, as gbif_plausibility's
+    docstring requires."""
+    return samples.loc[barcode, "country"] != NO_SITE
+
+
 rule congener_check:
     """Flag species-rank calls whose nearest congener sits close behind in
     the BLAST hits, and whether that congener occurs in the sample's
@@ -183,12 +194,18 @@ rule congener_check:
     """
     input:
         blast="results/logs/blast/{barcode}_{amplicon}.tsv",
-        taxonomy="results/taxonomy/{barcode}/{amplicon}.gbif.tsv",
+        # no collection site -> no GBIF range check; take the LCA calls directly
+        taxonomy=lambda wc: (f"results/taxonomy/{wc.barcode}/{wc.amplicon}.gbif.tsv"
+                             if _has_site(wc.barcode)
+                             else f"results/taxonomy/{wc.barcode}/{wc.amplicon}.tsv"),
         script="workflow/scripts/congener_check.py",
     output:
         "results/taxonomy/{barcode}/{amplicon}.species.tsv",
     params:
-        country=lambda wc: config["country_iso"][samples.loc[wc.barcode, "country"]],
+        country_args=lambda wc: (
+            ["--country", config["country_iso"][samples.loc[wc.barcode, "country"]]]
+            if _has_site(wc.barcode) else []
+        ),
         min_query_coverage=config["taxonomy"]["min_query_coverage"],
         min_gap=config["confidence"]["min_congener_gap"],
     log:
@@ -202,7 +219,7 @@ rule congener_check:
             --taxonomy {input.taxonomy} \
             --lineage-cache-dir results/.taxonomy_cache \
             --gbif-cache-dir results/.gbif_cache \
-            --country {params.country} \
+            {params.country_args} \
             --min-query-coverage {params.min_query_coverage} \
             --min-gap {params.min_gap} \
             --out {output} \
