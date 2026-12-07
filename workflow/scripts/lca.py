@@ -236,6 +236,24 @@ def lca_of(lineages):
     return None, None
 
 
+def shared_name_at_or_above(lineages, rank):
+    """Deepest rank at or above `rank` where every lineage has the same name.
+
+    The identity ceiling can cap a call at a rank the references never
+    name: placeholder species ("Cecidomyiidae sp. BIOUG32051-C01") carry a
+    species and a family but no genus -- 38% of cached lineages. Reading
+    the capped rank straight off the first lineage gave "genus" with a
+    blank name (barcode_71: 128k reads, 11%, almost all high-confidence,
+    silently dropped by taxon_summary). Step up to the nearest rank that
+    is named instead -- here, the family.
+    """
+    for r in reversed(RANKS[:RANK_ORDER[rank] + 1]):
+        names = {lin.get(r) for lin in lineages}
+        if len(names) == 1 and None not in names:
+            return r, names.pop()
+    return None, None
+
+
 def rank_ceiling(best_identity, species_identity, genus_identity, family_identity):
     if best_identity >= species_identity:
         return "species"
@@ -385,8 +403,14 @@ def main():
         lca_rank, lca_name = lca_of(lineages)
         ceiling = rank_ceiling(best_identity, args.species_identity, args.genus_identity,
                                args.family_identity)
-        final_rank = coarser(lca_rank, ceiling)
-        final_name = lineages[0].get(final_rank) if lineages and final_rank else lca_name
+        # The ceiling can only coarsen the LCA; name the call at the deepest
+        # rank at or above it that every within-margin lineage shares. No
+        # LCA at all (no resolvable lineage) stays unassigned -- it used to
+        # report the ceiling rank with a blank or first-hit name.
+        final_rank, final_name = None, None
+        if lca_rank is not None:
+            final_rank, final_name = shared_name_at_or_above(lineages,
+                                                             coarser(lca_rank, ceiling))
 
         rows.append((qseqid, final_rank or "unassigned", final_name or "",
                       f"{best_identity:.4f}", len(within_margin)))

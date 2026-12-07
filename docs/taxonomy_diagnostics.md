@@ -244,3 +244,40 @@ at run time): 16 taxa lifted, all plausible (e.g. Tephritidae,
 Curculionidae, *Olibrus*, *Phytocoris*, *Campiglossa*). The polished
 guard is weak at the margin -- a taxon can qualify on 3 polished reads
 (Saturniidae: 79 reads, 3 polished) -- and is provisional like the floor.
+
+## Calls with a rank but no name (`lca.py`, fixed 2026-12-02)
+
+When the identity ceiling capped a call at a rank the reference lineage
+does not name, `lca.py` reported that rank with a blank taxon. Cause:
+placeholder species such as *Cecidomyiidae sp. BIOUG32051-C01* carry a
+species and a family but no genus -- 50,270 of the 133,755 cached
+lineages (38%). A 97.5% best hit to one is capped at genus, and the genus
+name was read straight off the first lineage: none, written as "".
+`taxon_summary` skips blank names, so these reads dropped out of the
+per-sample summary. Species-level calls were never affected.
+
+Fix: name the call at the deepest rank at or above the capped rank that
+every within-margin lineage shares (`shared_name_at_or_above`). An OTU
+with no LCA at all is now unassigned instead of getting the ceiling rank
+with a blank or first-hit name (no such case in the current data).
+
+Effect on all finished tables (primer-pair bins plus the single-primer
+bins finished so far), checked by re-running `lca.py` on barcode_71
+`ZBJ_CFMRa` (465 blank rows renamed, the other 32,390 identical) and by
+re-applying the rule to every BLAST table: only blank calls change, no
+named call changes.
+
+| sample | OTUs | reads | now named |
+|---|---:|---:|---|
+| barcode_71 | 1,340 | 127,894 (11%) | Cecidomyiidae 126,254; Thysanoptera 1,127; Diptera 397 |
+| barcode_79 | 133 | 2,315 | Cecidomyiidae 2,170 |
+| barcode_86 | 254 | 379 | mostly Thysanoptera (289) |
+| barcode_53 | 27 | 49 | Cecidomyiidae 16 |
+| mock | 43 | 49 | Insecta 44 |
+
+In barcode_71 these are mostly gall midges: 126k reads, almost all in
+high-confidence OTUs, missing from the taxon summary on top of the 423k
+reads already called Cecidomyiidae (+30%, 549k in all). With every
+single-primer bin finished: 588,913 barcode_71 reads at family
+Cecidomyiidae (46% of classified reads), plus 106,232 (8.3%) on
+*Cecidomyiidae* sp. BIOUG32051-C01.
