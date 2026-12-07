@@ -324,3 +324,60 @@ reads already called Cecidomyiidae (+30%, 549k in all). With every
 single-primer bin finished: 588,913 barcode_71 reads at family
 Cecidomyiidae (46% of classified reads), plus 106,232 (8.3%) on
 *Cecidomyiidae* sp. BIOUG32051-C01.
+
+## BLAST hit limit (`taxonomy.max_hits_per_query`): kept at 50
+
+Checked 2026-12-02 whether fewer hits per OTU would shorten BLAST.
+
+Time, 300 random OTUs per bin, one thread, same database and options:
+
+| hits kept | barcode_71 `mlCOIintR_incomplete` | barcode_53 `ZBJArtF1c_incomplete` |
+|---|---:|---:|
+| 50 | 239 s | 127 s |
+| 15 | 259 s | 95 s |
+| 5 | 233 s | 101 s |
+
+No saving beyond run-to-run noise on the slow bin, ~25% on the fast one:
+most of the time is finding and scoring every matching reference, which
+the limit does not reduce.
+
+Accuracy, by re-applying `lca.py`'s rule to the first N subjects of each
+finished table (matches real `-max_target_seqs 15`/`5` runs for 562 of
+567 test OTUs): a shorter list hides equally close references, so calls
+become more specific by BLAST's ordering of ties rather than by evidence.
+At 15 hits, barcode_71 calls change for ~23k reads (2%), e.g. 1,225 reads
+from Miridae to *Stenotus binotatus*, and 5,364 reads lose their call; in
+the mock 610 reads get more specific, mostly by luck correctly (318
+*Macroglossum* reads to *M. stellatarum*) but including 53 reads of
+*Eupeodes aberrantis*, picked from a 100% tie with *E. lapponicus*. At 5
+hits, 377 mock reads land on names not in the mock. 50 is also enough:
+OTUs whose 50th hit still ties the best are almost all already at order or
+family (456 barcode_71 reads at genus or species).
+
+## BLAST threading (`-mt_mode`): splitting by database is ~2x faster
+
+blastn 2.15.0 chooses how to use its threads (`-mt_mode 0`, automatic):
+for megablast against a database under 6 Gbases (ours: 1.83 Gbases, 3.03M
+sequences) it splits the work by query once the query file exceeds
+10 MB, and by database below that (`s_GetMT1Cutoffs` in the BLAST+
+source). Split by query, only ~3.6 of 8 threads were busy on average.
+
+Test (2026-12-02): 4,000 random OTUs of barcode_71
+`mlCOIintR_incomplete` with `-mt_mode 2` (split by database), 8 threads:
+654 s, 6.1 OTUs/s, ~7.4 CPUs busy. Production's automatic run of the
+whole bin (37,757 OTUs, 14.8 MB, so split by query): 12,551 s, 3.0
+OTUs/s. The test shared the machine with production BLAST, so ~2x is
+conservative. All 4,000 OTUs got the same call; 3,992 hit lists were
+byte-identical and 8 swapped 1-4 of their 50 subjects at the tail
+(78-88% identity, calls at order/family).
+
+Scale: 15 of the 76 bins of barcodes 71/53/79/86 have query files over
+10 MB (primer-pair and single-primer). In the single-primer rebuild,
+36.8 of 40.8 h of BLAST went to such files.
+
+In `rule blast` from 2026-12-07 (`taxonomy.blast_mt_mode: 2`). The
+existing BLAST tables were kept, not rerun: every mock query file (all
+under 90 kB) and 61 of the 76 field files are under 10 MB, so the
+automatic mode had already split them by database. By the test above,
+rerunning the 15 large ones would reorder the tail of ~0.2% of hit lists
+without changing a call.

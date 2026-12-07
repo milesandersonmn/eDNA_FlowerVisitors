@@ -60,6 +60,7 @@ rule blast:
     params:
         db=config["reference_db"],
         max_hits=config["taxonomy"]["max_hits_per_query"],
+        mt_mode=config["taxonomy"]["blast_mt_mode"],
     log:
         "results/logs/blast/{barcode}_{amplicon}.log",
     conda:
@@ -74,6 +75,7 @@ rule blast:
             -outfmt "6 qseqid sseqid pident qcovhsp" \
             -max_target_seqs {params.max_hits} \
             -num_threads {threads} \
+            -mt_mode {params.mt_mode} \
             2> {log}
         """
 

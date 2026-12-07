@@ -186,6 +186,11 @@ taxonomy:
                            # bound, not CPU-bound -- see below) to overlap
                            # with a running blast job instead of queuing
                            # behind it.
+  # blastn -mt_mode: 2 = split the threads' work by database. The default
+  # (0, automatic) splits by query once a query file exceeds 10 MB, which kept
+  # only ~3.6 of 8 threads busy; by database ran ~2x faster with the same
+  # calls on 4,000 barcode_71 OTUs (docs/taxonomy_diagnostics.md).
+  blast_mt_mode: 2
   # lca_assign's NCBI E-utilities calls (accession->taxid, taxid->lineage)
   # are network-bound, not CPU-bound -- concurrent workers behind a SHARED
   # rate limiter (not per-worker) overlap request latency instead of
