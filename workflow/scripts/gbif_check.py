@@ -160,6 +160,74 @@ def is_binomial(name):
     return bool(name) and bool(BINOMIAL.match(name))
 
 
+# GBIF statuses meaning "another name for that one accepted species".
+# Pro-parte synonyms (split between several species), misapplied and
+# doubtful names are deliberately left out.
+SYNONYM_STATUSES = {"SYNONYM", "HOMOTYPIC_SYNONYM", "HETEROTYPIC_SYNONYM"}
+
+
+def accepted_species(name, cache):
+    """GBIF's accepted species name for binomial `name`, else `name` itself.
+
+    NCBI can hold one species under two names with separate taxids, and
+    the LCA of the two lineages is then the family however close the match
+    (barcode_53: Meligethes planiusculus and its synonym Afrogethes
+    planiusculus held 1.46M reads at family Nitidulidae). Only an exact,
+    species-rank match within Insecta that GBIF marks as a synonym of a
+    different species is mapped. Fuzzy or higher-rank matches, unknown
+    names and the statuses left out above keep their own name. Cached per
+    name, with GBIF's status kept for auditing; see plausible_synonym for
+    the one check applied on top of GBIF."""
+    if name not in cache:
+        data = http_get_json(f"{GBIF}/species/match",
+                             {"name": name, "class": "Insecta", "strict": "true",
+                              "verbose": "false"})
+        accepted = name
+        if (data.get("matchType") == "EXACT" and data.get("rank") == "SPECIES"
+                and data.get("canonicalName") == name and data.get("class") == "Insecta"
+                and data.get("status") in SYNONYM_STATUSES
+                and is_binomial(data.get("species"))):
+            accepted = data["species"]
+        cache[name] = {"accepted": accepted, "status": data.get("status"),
+                       "matchType": data.get("matchType"), "usageKey": data.get("usageKey"),
+                       "acceptedUsageKey": data.get("acceptedUsageKey")}
+    accepted = cache[name]["accepted"]
+    return accepted if accepted == name or plausible_synonym(name, accepted) else name
+
+
+def plausible_synonym(name, accepted):
+    """A synonym keeps its genus (species lumped within the genus) or its
+    epithet (moved to another genus; gender endings may differ, e.g.
+    Seladonia subaurata -> Halictus subauratus). GBIF's backbone also has
+    mappings that change both at once, and some are plainly wrong
+    (Brachycaudus helichrysi -> Hyalopterus pruni, two valid aphids, at
+    99% match confidence), so those are not applied."""
+    genus, epithet = name.split()
+    acc_genus, acc_epithet = accepted.split()
+    if genus == acc_genus:
+        return True
+    shared = 0
+    for a, b in zip(epithet, acc_epithet):
+        if a != b:
+            break
+        shared += 1
+    return shared >= max(3, min(len(epithet), len(acc_epithet)) - 3)
+
+
+def with_accepted_name(lineage, accepted_of):
+    """`lineage` with species and genus replaced by the accepted name when
+    its species is a binomial GBIF treats as a synonym (`accepted_of`:
+    name -> accepted name). Family and above stay NCBI's: the LCA compares
+    each rank on its own, so agreement at species is enough."""
+    species = lineage.get("species")
+    if not is_binomial(species):
+        return lineage
+    accepted = accepted_of(species)
+    if accepted == species:
+        return lineage
+    return {**lineage, "species": accepted, "genus": accepted.split()[0]}
+
+
 def occurrence_count(usage_key, country, cache):
     cache_key = f"{usage_key}:{country}"
     if cache_key in cache:
@@ -283,6 +351,7 @@ def main():
 
         with open(args.taxonomy_tsv) as fh:
             reader = csv.DictReader(fh, delimiter="\t")
+            in_fields = reader.fieldnames
             for row in reader:
                 rank, taxon = row["rank"], row["taxon"]
                 if rank not in CHECKED_RANKS or not taxon:
@@ -315,9 +384,9 @@ def main():
         save_cache(name_cache_path, name_cache)
         save_cache(occ_cache_path, occ_cache)
 
-    fieldnames = ["otu", "rank", "taxon", "best_identity", "n_hits_in_margin",
-                  "reported_rank", "resolved_taxon", "gbif_status", "gbif_occurrence_count",
-                  "gbif_continent_share"]
+    # lca.py's columns pass through as they are (incl. name_notes)
+    fieldnames = in_fields + ["reported_rank", "resolved_taxon", "gbif_status",
+                              "gbif_occurrence_count", "gbif_continent_share"]
     with open(args.out, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames, delimiter="\t")
         writer.writeheader()

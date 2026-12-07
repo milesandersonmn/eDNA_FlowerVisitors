@@ -92,9 +92,14 @@ rule lca_assign:
     input:
         blast="results/logs/blast/{barcode}_{amplicon}.tsv",
         script="workflow/scripts/lca.py",
+        # imported by lca.py for GBIF accepted names
+        gbif_module="workflow/scripts/gbif_check.py",
     output:
         "results/taxonomy/{barcode}/{amplicon}.tsv",
     params:
+        exclude=",".join(config["taxonomy"]["exclude_accessions"] or []),
+        accepted_args=("--accepted-names --gbif-cache-dir results/.gbif_cache"
+                       if config["taxonomy"]["gbif_accepted_names"] else ""),
         lca_margin=config["taxonomy"]["lca_margin"],
         species_identity=config["taxonomy"]["species_identity"],
         genus_identity=config["taxonomy"]["genus_identity"],
@@ -120,6 +125,8 @@ rule lca_assign:
             --family-identity {params.family_identity} \
             --min-query-coverage {params.min_query_coverage} \
             --min-partial-coverage {params.min_partial_coverage} \
+            --exclude-accessions "{params.exclude}" \
+            {params.accepted_args} \
             --workers {params.workers} \
             --cache-dir results/.taxonomy_cache \
             --email {params.email} \
@@ -201,6 +208,8 @@ rule congener_check:
                              if _has_site(wc.barcode)
                              else f"results/taxonomy/{wc.barcode}/{wc.amplicon}.tsv"),
         script="workflow/scripts/congener_check.py",
+        # imported by congener_check.py (GBIF lookups, accepted names)
+        gbif_module="workflow/scripts/gbif_check.py",
     output:
         "results/taxonomy/{barcode}/{amplicon}.species.tsv",
     params:
@@ -212,6 +221,9 @@ rule congener_check:
         min_gap=config["confidence"]["min_congener_gap"],
         # a full hit list ending inside the gap can hide close congeners
         max_hits=config["taxonomy"]["max_hits_per_query"],
+        # hits read as lca.py reads them
+        exclude=",".join(config["taxonomy"]["exclude_accessions"] or []),
+        accepted_args="--accepted-names" if config["taxonomy"]["gbif_accepted_names"] else "",
     log:
         "results/logs/congener_check/{barcode}_{amplicon}.log",
     conda:
@@ -227,6 +239,8 @@ rule congener_check:
             --min-query-coverage {params.min_query_coverage} \
             --min-gap {params.min_gap} \
             --max-hits {params.max_hits} \
+            --exclude-accessions "{params.exclude}" \
+            {params.accepted_args} \
             --out {output} \
             > {log} 2>&1
         """

@@ -61,6 +61,12 @@ results (e.g. barcode_71 Eupithecia distinctaria: 6 OTUs clear_gap, 103
 no_congener_in_hits). A per-taxon summary should take the most informative
 OTU result, not the majority.
 
+Hits are read the way lca.py reads them: records in --exclude-accessions
+are dropped (they still count toward the truncation check above, since
+BLAST returned them), and with --accepted-names every hit's species is
+mapped to GBIF's accepted name first, so a synonym of the called species
+counts as the species itself, not as a congener at a 0% gap.
+
 Output columns: nearest_congener / nearest_congener_identity / congener_gap
 describe the nearest congener (ties broken toward the most cautious, then
 by name); close_congeners lists every congener within --min-gap with its
@@ -81,13 +87,13 @@ def clean_acc(sseqid):
     return sseqid.split("|")[1] if "|" in sseqid else sseqid
 
 
-def load_hits(blast_tsv, min_query_coverage):
-    """-> (coverage-filtered hits per query,
+def load_hits(blast_tsv, min_query_coverage, excluded=frozenset()):
+    """-> (coverage-filtered hits per query, excluded accessions left out,
            per query: (distinct subjects returned, identity of the weakest one)).
 
     A subject's identity is its best HSP's: BLAST ranks subjects by their
     best HSP, so a weak secondary HSP says nothing about where the list
-    was cut off."""
+    was cut off. Excluded subjects still count there: BLAST returned them."""
     hits = defaultdict(list)
     subject_best = defaultdict(dict)
     with open(blast_tsv) as fh:
@@ -96,25 +102,40 @@ def load_hits(blast_tsv, min_query_coverage):
                 continue
             q, s, pid, cov = line.rstrip("\n").split("\t")
             subject_best[q][s] = max(subject_best[q].get(s, 0.0), float(pid))
+            if clean_acc(s) in excluded:
+                continue
             if float(cov) / 100.0 >= min_query_coverage:
                 hits[q].append((clean_acc(s), float(pid)))
     return hits, {q: (len(b), min(b.values())) for q, b in subject_best.items()}
 
 
-def congeners_by_identity(taxon, hits, acc2taxid, taxid2lineage):
-    """-> (self_best_pid or None, {congener species: best pid})."""
-    genus = taxon.split()[0]
-    self_best, congeners = None, {}
+def congeners_by_identity(taxon, hits, acc2taxid, taxid2lineage, accepted_of=None):
+    """-> (self_best_pid or None, {congener species: best pid}, every hit is self).
+
+    A hit is the called species if its NCBI or accepted species is the
+    call. It is a congener if it is another species whose genus, under
+    either name, is a genus of the call (the call's own, or NCBI's or
+    GBIF's for the call's own records): GBIF and NCBI sometimes put close
+    species in different genera (Maculinea arion vs Phengaris teleius), and
+    a congener missed that way would make the call look robust. Without
+    accepted names this is the plain same-genus test."""
+    rows = []
     for acc, pid in hits:
-        lin = taxid2lineage.get(str(acc2taxid.get(acc)), {})
-        sp = lin.get("species")
-        if not sp:
+        ncbi = taxid2lineage.get(str(acc2taxid.get(acc)), {})
+        named = gbif_check.with_accepted_name(ncbi, accepted_of) if accepted_of else ncbi
+        rows.append((ncbi, named, pid, taxon in (ncbi.get("species"), named.get("species"))))
+    self_best = max((pid for _, _, pid, is_self in rows if is_self), default=None)
+    genera = {taxon.split()[0]} | {lin.get("genus") for ncbi, named, _, is_self in rows
+                                   if is_self for lin in (ncbi, named)}
+    genera.discard(None)
+    congeners = {}
+    for ncbi, named, pid, is_self in rows:
+        sp = named.get("species")
+        if is_self or not sp:
             continue
-        if sp == taxon:
-            self_best = pid if self_best is None else max(self_best, pid)
-        elif lin.get("genus") == genus:
+        if ncbi.get("genus") in genera or named.get("genus") in genera:
             congeners[sp] = max(congeners.get(sp, pid), pid)
-    return self_best, congeners
+    return self_best, congeners, bool(rows) and all(r[3] for r in rows)
 
 
 # most cautious first: a close congener's state decides the label in this order.
@@ -161,20 +182,34 @@ def main():
                     help="identity gap (fraction, e.g. 0.03) counted as clearly separated")
     ap.add_argument("--max-hits", type=int, required=True,
                     help="-max_target_seqs the BLAST step used (taxonomy.max_hits_per_query)")
+    ap.add_argument("--exclude-accessions", default="",
+                    help="comma-separated reference accessions left out of the comparison "
+                         "(config taxonomy.exclude_accessions)")
+    ap.add_argument("--accepted-names", action="store_true",
+                    help="map hit species to GBIF's accepted names, as lca.py does")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
     acc2taxid = json.loads((args.lineage_cache_dir / "accession2taxid.json").read_text())
     taxid2lineage = json.loads((args.lineage_cache_dir / "taxid2lineage.json").read_text())
-    hits, returned = load_hits(args.blast_tsv, args.min_query_coverage)
+    excluded = {a for a in args.exclude_accessions.split(",") if a}
+    hits, returned = load_hits(args.blast_tsv, args.min_query_coverage, excluded)
     min_gap_pct = args.min_gap * 100.0
 
     args.gbif_cache_dir.mkdir(parents=True, exist_ok=True)
     name_cache_path = args.gbif_cache_dir / "name_resolution.json"
     occ_cache_path = args.gbif_cache_dir / "occurrence_counts.json"
+    accepted_cache_path = args.gbif_cache_dir / "accepted_names.json"
 
     rows = []
     counts = defaultdict(int)
+    # The accepted-name cache is read as it stands (writes are atomic) and
+    # merged back at the end, not locked for the whole run like the two
+    # caches below: lca_assign jobs need it too and would otherwise wait.
+    accepted_cache = gbif_check.load_cache(accepted_cache_path) if args.accepted_names else {}
+    n_accepted_cached = len(accepted_cache)
+    accepted_of = ((lambda n: gbif_check.accepted_species(n, accepted_cache))
+                   if args.accepted_names else None)
     with gbif_check.CacheLock(name_cache_path), gbif_check.CacheLock(occ_cache_path):
         name_cache = gbif_check.load_cache(name_cache_path)
         occ_cache = gbif_check.load_cache(occ_cache_path)
@@ -190,14 +225,12 @@ def main():
                 cong, cong_pid, gap, close_list, check = "", "", "", "", "not_species"
                 if reported == "species" and row["rank"] == "species" and taxon:
                     otu_hits = hits.get(row["otu"], [])
-                    self_best, congeners = congeners_by_identity(
-                        taxon, otu_hits, acc2taxid, taxid2lineage)
+                    self_best, congeners, all_self = congeners_by_identity(
+                        taxon, otu_hits, acc2taxid, taxid2lineage, accepted_of)
                     if not gbif_check.is_binomial(taxon):
                         # "Thysanoptera sp. A_138" etc. -- no genus to compare within
                         check = "placeholder_name"
-                    elif not congeners and otu_hits and all(
-                            taxid2lineage.get(str(acc2taxid.get(a)), {}).get("species") == taxon
-                            for a, _ in otu_hits):
+                    elif not congeners and all_self:
                         # every hit is the called species: congeners may exist in the
                         # DB but were cut off by max_hits_per_query
                         check = "hits_saturated_by_species"
@@ -236,6 +269,12 @@ def main():
 
         gbif_check.save_cache(name_cache_path, name_cache)
         gbif_check.save_cache(occ_cache_path, occ_cache)
+
+    if len(accepted_cache) > n_accepted_cached:
+        with gbif_check.CacheLock(accepted_cache_path):
+            merged = gbif_check.load_cache(accepted_cache_path)
+            merged.update(accepted_cache)
+            gbif_check.save_cache(accepted_cache_path, merged)
 
     with open(args.out, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames, delimiter="\t")

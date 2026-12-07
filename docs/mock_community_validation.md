@@ -324,6 +324,14 @@ bins. Recovery is 488-1,225 reads per replicate (7,320 total).
 | *Cetonia aurata* | 0 -> 1 | 2 -> 11 (0) |
 | *Lucanus cervus* | 0 -> 2 | 52 -> 184 (13) |
 
+Naming fix of 2026-12-07 (GBIF accepted names, see
+docs/taxonomy_diagnostics.md): *Megachile argentata* records are a GBIF
+synonym of *M. pilidens*, so *M. pilidens* is now named to species in 6
+replicates (186 reads, 83 polished). Four other single unpolished reads
+were renamed: two *Seladonia* calls to *Halictus* (not *H. sexcinctus*)
+and one *Eupeodes* read to genus *Lapposyrphus*. Nothing else in the mock
+changed.
+
 So *Anthophora plumipes* was not missing because of its primers: its
 reads carry one panel primer (`mlCOIintR`), and the pipeline was
 discarding them. *Andrena flavipes* and *Leptoglossus occidentalis* are

@@ -170,6 +170,19 @@ taxonomy:
   # hit coarsens the call instead of being ignored (mock: Bombylius reads
   # were being named Psychodidae).
   min_partial_coverage: 0.50
+  # Map species names to GBIF's accepted names before the LCA and the
+  # congener check, so one species filed in NCBI under two names counts as
+  # one (barcode_53: Meligethes / Afrogethes planiusculus held 1.46M reads
+  # at family). Exact species-rank synonyms within Insecta only, and only
+  # for OTUs whose identity allows a genus or species call
+  # (gbif_check.accepted_species, cached in results/.gbif_cache/).
+  gbif_accepted_names: true
+  # Reference records dropped from every hit list: misidentified or
+  # contaminated vouchers, each with its evidence in
+  # docs/taxonomy_diagnostics.md. Preferred over a voting LCA, which would
+  # also settle real near-ties by majority.
+  exclude_accessions:
+    - OQ611368.1  # "Empis sp." voucher ZFMK-TIS-2614652 (Empididae): matches as closely as 49 Eristalis tenax records
   max_hits_per_query: 50  # blastn -max_target_seqs: enough for the LCA margin
                            # to see real ties, without pulling every one of a
                            # well-represented species' many redundant records

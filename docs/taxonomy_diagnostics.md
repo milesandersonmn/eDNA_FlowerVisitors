@@ -138,6 +138,13 @@ ambiguous OTU makes the taxon ambiguous:
   helianthi, Pontoturania posterana, Rhagonycha fulva*; hit list cut off
   inside the gap (1): *Sideridis rivularis* (*S. honeyi*, absent, 1.7%)
 
+After the naming fix of 2026-12-07 (GBIF accepted names, see the section
+on synonyms below): 29 calls, 15 robust / 7 ambiguous / 7 untestable.
+New: *Meligethes planiusculus* (31 reads, robust; nearest congener
+*Afrogethes canariensis*, absent from Germany, 1.9%). Renamed to GBIF's
+accepted names: *Crambus lathoniellus* is now *C. nemorella*,
+*Fabogethes nigrescens* is now *Meligethes nigrescens*.
+
 Per-OTU results can mix within one taxon (*E. distinctaria*: 6 OTUs
 clear_gap, 103 no_congener_in_hits), hence the rule above. Weighting
 the robust/ambiguous OTUs by reads instead changes 3 taxa in the four
@@ -389,57 +396,60 @@ All four come from one sequencing run: every read carries run ID
 2025-09-10), checked over all 1.98-3.00M reads per barcode.
 
 Composition (`taxon_summary`, share of each barcode's classified reads,
-all ranks pooled by family): barcode_71 Cecidomyiidae 54.5%, thrips 25.6%
-(order total), Geometridae 10.5%; barcode_53 Nitidulidae 87.5% (almost
-all *Meligethes planiusculus* held at family, see the open issue below),
-Thripidae 8.3%; barcode_79 Rhopalidae 64.1%, Thripidae 26.2%, Miridae
-6.5%; barcode_86 thrips 50.9%, Syrphidae 13.2% plus 17.6% held at order
-Diptera (almost all *Eristalis tenax*, see below), Cantharidae 12.0%.
-The dominant taxa differ completely between the four samples.
+all ranks pooled by family; numbers after the 2026-12-07 naming fix):
+barcode_71 Cecidomyiidae 54.5%, thrips 25.6% (order total), Geometridae
+10.5%; barcode_53 Nitidulidae 87.5% (*Meligethes planiusculus* 20.1% at
+species and *Meligethes* 46.0% at genus; most of the rest is below 97%
+identity, at family), Thripidae 8.3%; barcode_79 Rhopalidae 64.1%,
+Thripidae 26.2%, Miridae 6.5%; barcode_86 thrips 50.9%, Syrphidae 30.3%,
+Cantharidae 12.0%. The dominant taxa differ completely between the four
+samples.
 
 Largest species-level calls: barcode_71 *Cecidomyiidae* sp.
-BIOUG32051-C01 8.3%, *Eupithecia distinctaria* 2.6%; barcode_53 *Thrips
-tabaci* 4.0%, *M. planiusculus* 1.0%; barcode_79 *Stictopleurus
+BIOUG32051-C01 8.3%, *Eupithecia distinctaria* 2.6%; barcode_53 *M.
+planiusculus* 20.1%, *Thrips tabaci* 4.0%; barcode_79 *Stictopleurus
 punctatonervosus* 23.2%, *T. tabaci* 11.0%; barcode_86 *T. tabaci* 18.6%,
-*E. tenax* 4.4%, *Aeolothrips intermedius* 2.3%, *Rhagonycha fulva* 1.6%.
+*Eristalis tenax* 9.4% (plus *Eristalis* 13.4% at genus), *Aeolothrips
+intermedius* 2.3%, *Rhagonycha fulva* 1.6%.
 
 Species-call robustness (named non-thrips species calls with >=5 polished
-reads, rule as for barcode_71 above):
+reads, rule as for barcode_71 above; before the naming fix 28/14/7/7,
+25/7/8/10, 30/8/13/9, 28/10/9/9):
 
 | barcode | calls | robust | ambiguous | untestable |
 |---|---:|---:|---:|---:|
-| 71 | 28 | 14 | 7 | 7 |
+| 71 | 29 | 15 | 7 | 7 |
 | 53 | 25 | 7 | 8 | 10 |
-| 79 | 30 | 8 | 13 | 9 |
-| 86 | 28 | 10 | 9 | 9 |
+| 79 | 31 | 9 | 13 | 9 |
+| 86 | 29 | 11 | 9 | 9 |
 
 Two of the largest signals are ambiguous: *S. punctatonervosus* (unnamed
 *Stictopleurus* sp. tied with *S. minutus*, and the three German
 congeners in the database cut off by the 50-hit limit, see above) and
-*E. tenax* (*E. pseudorupium*, recorded in Germany, 2.3-3.0% behind in 16
-of 306 OTUs).
+*E. tenax* (*E. obscura*, GBIF's accepted name for *E. pseudorupium*,
+recorded in Germany, 2.3-3.0% behind in 18 of 515 polished OTUs).
 
-**The same species recur in every barcode.** 16 species calls appear in
-all four barcodes (>=5 polished reads each): 16 of the 25-30 calls per
-barcode. Seven are much larger in one barcode than in the other three
-(*S. punctatonervosus* 539,971 reads in 79 vs 20-44; *E. distinctaria*
-33,171 in 71 vs 5-8; *R. fulva* 30,144 in 86 vs 5-7; *Acanthiophilus
-helianthi* 1,517 in 79 vs 12-15; *Orius niger* 511 in 79 vs 29-56;
-*Teucriogethes obscurus* 475 in 71 vs 6-9; *Crambus lathoniellus* 321 in
-53 vs 12-36). The other nine stay below 100 reads everywhere, e.g.
-*Malvapion malvae* 15-30, *Fabogethes nigrescens* 13-30, *Hypera viciae*
-7-32, *Empis prodromus* 5-8 -- in samples whose dominant taxa differ
-completely. This is the pattern barcode cross-talk within the
-run, or a shared contaminant, would produce; it is also possible these
-are real, widespread visitors. The leaked fraction is not constant: the
-copies of the three largest signals are 0.004-0.02% of the source count,
-those of the four smaller dominant species 0.8-11%, so if all of them
-are cross-talk, the smaller ones must have their sources among the run's
-65 other barcodes. The negative control (or the run's other
-barcodes, to find the sources) is needed to tell. The 5-read floor does
-not separate them: *S. punctatonervosus* reaches 20-44 reads, and
-7 of the 14 robust barcode_71 calls are in this shared set (53: 4 of 7;
-79: 5 of 8; 86: 5 of 10).
+**The same species recur in every barcode.** 17 species calls appear in
+all four barcodes (>=5 polished reads each): 17 of the 25-31 calls per
+barcode. Eight are much larger in one barcode than in the other three
+(*S. punctatonervosus* 539,971 reads in 79 vs 20-44; *M. planiusculus*
+340,175 in 53 vs 22-44; *E. distinctaria* 33,171 in 71 vs 5-8; *R.
+fulva* 30,144 in 86 vs 5-7; *Acanthiophilus helianthi* 1,517 in 79 vs
+12-15; *Orius niger* 511 in 79 vs 29-56; *Teucriogethes obscurus* 475 in
+71 vs 6-9; *Crambus nemorella* 321 in 53 vs 12-36). The other nine stay
+below 100 reads everywhere, e.g. *Malvapion malvae* 15-30, *Meligethes
+nigrescens* 19-42, *Hypera viciae* 7-32, *Empis prodromus* 5-8 -- in
+samples whose dominant taxa differ completely. This is the pattern
+barcode cross-talk within the run, or a shared contaminant, would
+produce; it is also possible these are real, widespread visitors. The
+leaked fraction is not constant: the copies of the four largest signals
+are 0.004-0.02% of the source count, those of the four smaller dominant
+species 0.8-11%, so if all of them are cross-talk, the smaller ones must
+have their sources among the run's 65 other barcodes. The negative
+control (or the run's other barcodes, to find the sources) is needed to
+tell. The 5-read floor does not separate them: *S. punctatonervosus*
+reaches 20-44 reads, and 8 of the 15 robust barcode_71 calls are in this
+shared set (53: 5 of 7; 79: 6 of 9; 86: 6 of 11).
 
 **Single-primer rebuild effect** (fixed `demux_incomplete.py`, 11
 single-primer bins instead of 4; old outputs in
@@ -452,7 +462,7 @@ three *Lygus* species (all ambiguous with each other), 86 gained
 The extra reads mostly add support to taxa the primer-pair bins already
 found.
 
-## Open: one species under two names, and one misidentified reference
+## One species under two names, and one misidentified reference (fixed 2026-12-07)
 
 Found 2026-12-07 while summarising the field barcodes. `lca.py` takes
 the LCA over every hit within the margin, so a naming problem in the
@@ -483,12 +493,61 @@ the only large cases (325,673 and 93,941 reads; the next largest,
 Other patterns hold 44k reads above species in barcode_71 and 91k in
 barcode_79, not examined here.
 
-Options, not yet decided: map names to GBIF's accepted names before the
-LCA (fixes synonyms generally; `gbif_check` already resolves names);
-exclude verified bad accessions through a config list (transparent, one
-record at a time); or let the LCA tolerate one dissenting record among
-many (general, but it also settles real near-ties by vote, e.g. mock
+Rejected: letting the LCA tolerate one dissenting record among many. It
+is general, but it also settles real near-ties by vote (mock
 *Macroglossum stellatarum* with one *M. joannisi* record).
+
+**Fix.** Two config-driven steps, applied in `lca.py` and in the same
+way in `congener_check.py`:
+
+- `taxonomy.gbif_accepted_names`: species names are mapped to GBIF's
+  accepted names (`gbif_check.accepted_species`: exact species-rank
+  matches within Insecta with status SYNONYM), for OTUs at >=
+  `genus_identity` only, since below that names cannot change the call
+  (1,328 names looked up, cached in
+  `results/.gbif_cache/accepted_names.json`; 62 are GBIF synonyms). Two
+  safeguards. A mapping that changes genus and epithet at once is not
+  applied (`plausible_synonym`): GBIF maps *Brachycaudus helichrysi* to
+  *Hyalopterus pruni*, two valid aphids, at 99% match confidence; this
+  also blocks *Sussericothrips melilotus* -> *Sericothrips kaszabi* and
+  *Chloroclystis ablechra* -> *Glaucoclystis immixtaria*. And accepted
+  names merge but never split: GBIF puts *Phengaris arion* in *Maculinea*
+  but keeps *P. teleius* in *Phengaris*, which turned a genus *Phengaris*
+  call into family Lycaenidae in a first version. The call under NCBI's
+  own names now stands where it is finer; on a tie the accepted name is
+  used, so a species keeps one name. The congener check counts a hit as a
+  congener if it shares the call's genus under either name (it found
+  *Afrogethes canariensis* as the nearest congener of *M. planiusculus*).
+- `taxonomy.exclude_accessions`: OQ611368.1 dropped from every hit list.
+  The congener check still counts it toward the truncated-list test,
+  since BLAST returned it.
+
+Each OTU's new `name_notes` column lists the synonyms mapped and any
+excluded record near its best hit.
+
+Effect, reads whose call changed (all bins; before/after copies in
+`results/_namefix_backup/`):
+
+- barcode_53: 1,100,536. Family Nitidulidae -> genus *Meligethes*
+  777,317, -> *M. planiusculus* 322,855.
+- barcode_86: 320,813. Order Diptera -> genus *Eristalis* 170,631, ->
+  *E. tenax* 94,581, -> family Syrphidae 55,468.
+- barcode_71: 84; barcode_79: 164 (renames, plus small *Meligethes* and
+  *Eristalis* signals).
+- Mock: 5 reads. Two now name *Megachile pilidens* (*M. argentata*
+  records are a GBIF synonym of it), which is now named to species in 6
+  of 10 replicates instead of 4. Two 1-read *Seladonia* calls are now
+  *Halictus* (GBIF includes *Seladonia* in *Halictus*; these are not
+  *H. sexcinctus*, which is not in the pool). One *Eupeodes* read is now
+  genus *Lapposyrphus*, GBIF's genus for *E. lapponicus*.
+
+Names now follow GBIF where NCBI uses a synonym, e.g. *Crambus
+lathoniellus* is reported as *C. nemorella*, *Fabogethes nigrescens* as
+*Meligethes nigrescens*. Residual: where GBIF and NCBI disagree on a
+genus, one taxon can still appear under both genus names (the mock
+*Lapposyrphus* read; the other *Eupeodes* reads stay *Eupeodes* because
+their hits also include unnamed *Eupeodes* records or *E. aberrantis*,
+which GBIF keeps in *Eupeodes*).
 
 ## Outputs marked current without rerunning (2026-12-07)
 

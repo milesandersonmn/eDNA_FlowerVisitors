@@ -27,6 +27,24 @@ but they do join the LCA set when they are clearly closer (by more than
 the margin) than the best full-coverage hit, so a contradicting partial
 hit coarsens the call instead of being silently ignored (see main()).
 
+Two reference-naming problems are handled before the LCA, since one
+inconsistent record among the within-margin hits otherwise pushes the
+call up the tree however close the match:
+- Synonyms (--accepted-names): species names are mapped to GBIF's
+  accepted names (gbif_check.accepted_species), so one species filed in
+  NCBI under two names counts as one (barcode_53: Meligethes / Afrogethes
+  planiusculus, 1.46M reads held at family). Only for OTUs whose identity
+  ceiling allows genus or species: below that, names can't change the call.
+  Accepted names may merge but never split: GBIF and NCBI sometimes place
+  close species in different genera (GBIF: Maculinea arion but Phengaris
+  teleius, both Phengaris in NCBI), so the call under NCBI's own names is
+  kept when it is the finer one.
+- Misidentified records (--exclude-accessions, config
+  taxonomy.exclude_accessions) are dropped from every hit list
+  (barcode_86: an "Empis sp." voucher matching as closely as 49 Eristalis
+  tenax records held 321k reads at order Diptera).
+Both are listed per OTU in the name_notes column.
+
 Taxonomy per hit is resolved ON DEMAND (accession -> taxid -> lineage via
 NCBI E-utilities), not baked into the reference DB build -- the set of
 accessions that actually win as BLAST hits across all OTUs/barcodes is
@@ -51,6 +69,9 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import gbif_check  # accepted_species / with_accepted_name, and its cache helpers
 
 # http.client.RemoteDisconnected (a ConnectionError subclass) is NOT a
 # urllib.error.URLError -- confirmed necessary on a real run of the sibling
@@ -254,6 +275,16 @@ def shared_name_at_or_above(lineages, rank):
     return None, None
 
 
+def call_at(lineages, ceiling):
+    """(rank, name) the lineages support under the identity ceiling: the
+    LCA, coarsened to the ceiling, named at the deepest shared rank at or
+    above that. (None, None) without any shared rank."""
+    lca_rank, _ = lca_of(lineages)
+    if lca_rank is None:
+        return None, None
+    return shared_name_at_or_above(lineages, coarser(lca_rank, ceiling))
+
+
 def rank_ceiling(best_identity, species_identity, genus_identity, family_identity):
     if best_identity >= species_identity:
         return "species"
@@ -318,6 +349,14 @@ def main():
                      help="hits below --min-query-coverage but at or above this can't "
                           "anchor a call, but still join the LCA set when their "
                           "identity beats the best full-coverage hit by more than the margin")
+    ap.add_argument("--exclude-accessions", default="",
+                     help="comma-separated reference accessions dropped from every hit "
+                          "list (config taxonomy.exclude_accessions)")
+    ap.add_argument("--accepted-names", action="store_true",
+                     help="map species names to GBIF's accepted names before the LCA")
+    ap.add_argument("--gbif-cache-dir", type=Path, default=None,
+                     help="gbif_check's cache dir (accepted_names.json); "
+                          "required with --accepted-names")
     ap.add_argument("--cache-dir", required=True, type=Path)
     ap.add_argument("--email", required=True)
     ap.add_argument("--tool", default="eDNA_FlowerVisitors_lca")
@@ -332,6 +371,9 @@ def main():
                           "fetch while staying well under NCBI's cap)")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
+    if args.accepted_names and args.gbif_cache_dir is None:
+        ap.error("--accepted-names needs --gbif-cache-dir")
+    excluded = {a for a in args.exclude_accessions.split(",") if a}
 
     min_interval = args.min_interval
     if min_interval is None:
@@ -353,16 +395,21 @@ def main():
     # sequence that lowers coverage without making the match less real.
     hits_by_query = defaultdict(list)
     partial_by_query = defaultdict(list)
+    excluded_by_query = defaultdict(list)
     with open(args.blast_tsv) as fh:
         for line in fh:
             if not line.strip():
                 continue
             qseqid, sseqid, pident, qcovhsp = line.rstrip("\n").split("\t")
+            acc = clean_sseqid(sseqid)
+            if acc in excluded:
+                excluded_by_query[qseqid].append((acc, float(pident)))
+                continue
             cov = float(qcovhsp) / 100.0
             if cov >= args.min_query_coverage:
-                hits_by_query[qseqid].append((clean_sseqid(sseqid), float(pident)))
+                hits_by_query[qseqid].append((acc, float(pident)))
             elif cov >= args.min_partial_coverage:
-                partial_by_query[qseqid].append((clean_sseqid(sseqid), float(pident)))
+                partial_by_query[qseqid].append((acc, float(pident)))
 
     all_accessions = sorted({sseqid for d in (hits_by_query, partial_by_query)
                              for hits in d.values() for sseqid, _ in hits})
@@ -379,7 +426,7 @@ def main():
                                       args.api_key, limiter, args.workers)
         save_cache(lin_cache_path, lin_cache)
 
-    rows = []
+    otus = []
     n_partial_conflicts = 0
     for qseqid, hits in hits_by_query.items():
         best_identity = max(pident for _, pident in hits) / 100.0
@@ -399,21 +446,56 @@ def main():
         within_margin = within_margin + partial_in_margin
         lineages = [lin_cache[str(acc_cache[sseqid])] for sseqid, _ in within_margin
                     if sseqid in acc_cache and str(acc_cache[sseqid]) in lin_cache]
-
-        lca_rank, lca_name = lca_of(lineages)
         ceiling = rank_ceiling(best_identity, args.species_identity, args.genus_identity,
                                args.family_identity)
-        # The ceiling can only coarsen the LCA; name the call at the deepest
-        # rank at or above it that every within-margin lineage shares. No
-        # LCA at all (no resolvable lineage) stays unassigned -- it used to
-        # report the ceiling rank with a blank or first-hit name.
-        final_rank, final_name = None, None
-        if lca_rank is not None:
-            final_rank, final_name = shared_name_at_or_above(lineages,
-                                                             coarser(lca_rank, ceiling))
+        # An excluded record is worth noting where it would have joined (or
+        # led) the within-margin set, i.e. where it could change the call.
+        notes = sorted({f"excluded:{acc}" for acc, pident in excluded_by_query.get(qseqid, [])
+                        if best_identity - pident / 100.0 <= args.lca_margin})
+        otus.append((qseqid, best_identity, len(within_margin), lineages, ceiling, notes))
+
+    # Synonyms can only change a call at genus or species, which the
+    # identity ceiling allows only at >= genus_identity: resolve just those
+    # names (349 distinct over barcodes 71/53/79/86 + mock, vs 23,405 for
+    # every within-margin set).
+    accepted = {}
+    if args.accepted_names:
+        names = sorted({lin["species"] for _, _, _, lineages, ceiling, _ in otus
+                        if ceiling in ("genus", "species")
+                        for lin in lineages if gbif_check.is_binomial(lin.get("species"))})
+        args.gbif_cache_dir.mkdir(parents=True, exist_ok=True)
+        accepted_cache_path = args.gbif_cache_dir / "accepted_names.json"
+        with gbif_check.CacheLock(accepted_cache_path):
+            accepted_cache = gbif_check.load_cache(accepted_cache_path)
+            accepted = {n: gbif_check.accepted_species(n, accepted_cache) for n in names}
+            gbif_check.save_cache(accepted_cache_path, accepted_cache)
+
+    rows = []
+    n_synonym_otus = 0
+    for qseqid, best_identity, n_in_margin, lineages, ceiling, notes in otus:
+        # The ceiling can only coarsen the LCA; the call is named at the
+        # deepest rank at or above it that every within-margin lineage
+        # shares. No LCA at all (no resolvable lineage) stays unassigned --
+        # it used to report the ceiling rank with a blank or first-hit name.
+        final_rank, final_name = call_at(lineages, ceiling)
+        if accepted and ceiling in ("genus", "species"):
+            mapped = [gbif_check.with_accepted_name(lin, accepted.__getitem__)
+                      for lin in lineages]
+            synonyms = sorted({f"synonym:{a['species']}>{b['species']}"
+                               for a, b in zip(lineages, mapped) if a is not b})
+            if synonyms:
+                n_synonym_otus += 1
+                notes = notes + synonyms
+                # Merge, never split (module docstring): NCBI's call stands
+                # where it is finer; on a tie the accepted name wins, so one
+                # species keeps one name across OTUs.
+                m_rank, m_name = call_at(mapped, ceiling)
+                if m_rank is not None and (final_rank is None
+                                           or RANK_ORDER[m_rank] >= RANK_ORDER[final_rank]):
+                    final_rank, final_name = m_rank, m_name
 
         rows.append((qseqid, final_rank or "unassigned", final_name or "",
-                      f"{best_identity:.4f}", len(within_margin)))
+                      f"{best_identity:.4f}", n_in_margin, "; ".join(notes)))
 
     # OTUs with zero surviving BLAST hits (coverage-filtered or no hits at all)
     # never entered hits_by_query -- caller passes the full OTU id list via
@@ -422,12 +504,15 @@ def main():
     # as "unassigned" rather than silently dropping them.
 
     with open(args.out, "w") as f:
-        f.write("otu\trank\ttaxon\tbest_identity\tn_hits_in_margin\n")
+        f.write("otu\trank\ttaxon\tbest_identity\tn_hits_in_margin\tname_notes\n")
         for row in rows:
             f.write("\t".join(str(x) for x in row) + "\n")
 
+    n_excluded_otus = sum(1 for row in rows if "excluded:" in row[-1])
     print(f"assigned {len(rows)} OTUs ({n_partial_conflicts} with partial-coverage hits "
-          f"joining the LCA set) -> {args.out}", file=sys.stderr)
+          f"joining the LCA set; {n_synonym_otus} with synonyms mapped to GBIF accepted "
+          f"names; {n_excluded_otus} with an excluded record near the best hit) -> {args.out}",
+          file=sys.stderr)
 
 
 if __name__ == "__main__":
