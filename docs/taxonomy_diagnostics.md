@@ -381,3 +381,137 @@ under 90 kB) and 61 of the 76 field files are under 10 MB, so the
 automatic mode had already split them by database. By the test above,
 rerunning the 15 large ones would reorder the tail of ~0.2% of hit lists
 without changing a call.
+
+## Field barcodes 71, 53, 79, 86 (2026-12-02)
+
+All four come from one sequencing run: every read carries run ID
+`9da85260-6171-44d9-9bf9-dd393627d51e` (flow cell PBG34089, started
+2025-09-10), checked over all 1.98-3.00M reads per barcode.
+
+Composition (`taxon_summary`, share of each barcode's classified reads,
+all ranks pooled by family): barcode_71 Cecidomyiidae 54.5%, thrips 25.6%
+(order total), Geometridae 10.5%; barcode_53 Nitidulidae 87.5% (almost
+all *Meligethes planiusculus* held at family, see the open issue below),
+Thripidae 8.3%; barcode_79 Rhopalidae 64.1%, Thripidae 26.2%, Miridae
+6.5%; barcode_86 thrips 50.9%, Syrphidae 13.2% plus 17.6% held at order
+Diptera (almost all *Eristalis tenax*, see below), Cantharidae 12.0%.
+The dominant taxa differ completely between the four samples.
+
+Largest species-level calls: barcode_71 *Cecidomyiidae* sp.
+BIOUG32051-C01 8.3%, *Eupithecia distinctaria* 2.6%; barcode_53 *Thrips
+tabaci* 4.0%, *M. planiusculus* 1.0%; barcode_79 *Stictopleurus
+punctatonervosus* 23.2%, *T. tabaci* 11.0%; barcode_86 *T. tabaci* 18.6%,
+*E. tenax* 4.4%, *Aeolothrips intermedius* 2.3%, *Rhagonycha fulva* 1.6%.
+
+Species-call robustness (named non-thrips species calls with >=5 polished
+reads, rule as for barcode_71 above):
+
+| barcode | calls | robust | ambiguous | untestable |
+|---|---:|---:|---:|---:|
+| 71 | 28 | 14 | 7 | 7 |
+| 53 | 25 | 7 | 8 | 10 |
+| 79 | 30 | 8 | 13 | 9 |
+| 86 | 28 | 10 | 9 | 9 |
+
+Two of the largest signals are ambiguous: *S. punctatonervosus* (unnamed
+*Stictopleurus* sp. tied with *S. minutus*, and the three German
+congeners in the database cut off by the 50-hit limit, see above) and
+*E. tenax* (*E. pseudorupium*, recorded in Germany, 2.3-3.0% behind in 16
+of 306 OTUs).
+
+**The same species recur in every barcode.** 16 species calls appear in
+all four barcodes (>=5 polished reads each): 16 of the 25-30 calls per
+barcode. Seven are much larger in one barcode than in the other three
+(*S. punctatonervosus* 539,971 reads in 79 vs 20-44; *E. distinctaria*
+33,171 in 71 vs 5-8; *R. fulva* 30,144 in 86 vs 5-7; *Acanthiophilus
+helianthi* 1,517 in 79 vs 12-15; *Orius niger* 511 in 79 vs 29-56;
+*Teucriogethes obscurus* 475 in 71 vs 6-9; *Crambus lathoniellus* 321 in
+53 vs 12-36). The other nine stay below 100 reads everywhere, e.g.
+*Malvapion malvae* 15-30, *Fabogethes nigrescens* 13-30, *Hypera viciae*
+7-32, *Empis prodromus* 5-8 -- in samples whose dominant taxa differ
+completely. This is the pattern barcode cross-talk within the
+run, or a shared contaminant, would produce; it is also possible these
+are real, widespread visitors. The leaked fraction is not constant: the
+copies of the three largest signals are 0.004-0.02% of the source count,
+those of the four smaller dominant species 0.8-11%, so if all of them
+are cross-talk, the smaller ones must have their sources among the run's
+65 other barcodes. The negative control (or the run's other
+barcodes, to find the sources) is needed to tell. The 5-read floor does
+not separate them: *S. punctatonervosus* reaches 20-44 reads, and
+7 of the 14 robust barcode_71 calls are in this shared set (53: 4 of 7;
+79: 5 of 8; 86: 5 of 10).
+
+**Single-primer rebuild effect** (fixed `demux_incomplete.py`, 11
+single-primer bins instead of 4; old outputs in
+`results/_prefix_incomplete_backup/`): reads in single-primer OTUs went
+up 1.5-2.4x (71: 196k -> 302k; 53: 258k -> 420k; 79: 372k -> 705k; 86:
+255k -> 606k), but the per-sample species lists (named species, >=5
+polished reads, all bins) barely moved: 71 and 53 unchanged, 79 gained
+three *Lygus* species (all ambiguous with each other), 86 gained
+*Hyadaphis passerinii* and *Hylaeus styriacus* and lost *Thrips flavus*.
+The extra reads mostly add support to taxa the primer-pair bins already
+found.
+
+## Open: one species under two names, and one misidentified reference
+
+Found 2026-12-07 while summarising the field barcodes. `lca.py` takes
+the LCA over every hit within the margin, so a naming problem in the
+references pushes a call up the taxonomy, however good the match:
+
+- **One species under two genus names.** NCBI holds the pollen beetle
+  *Meligethes planiusculus* both under that name (taxid 421919, 12
+  records within the margin of the top OTUs) and as *Afrogethes
+  planiusculus* (taxid 2566235, 3 records); GBIF treats *Afrogethes
+  planiusculus* as a synonym of *M. planiusculus*. The two lineages
+  share only the family: 1,455,535 of barcode_53's 1,463,229
+  family-Nitidulidae reads (99%; 86% of all its classified reads) have no
+  other species within the margin. 1,100,207 of them are at >= 97%
+  identity and would be called at genus or species. The same pattern,
+  small: *Fabogethes* / *Meligethes nigrescens* (6-15 reads per barcode).
+- **One misidentified reference.** OQ611368.1, "*Empis* sp. voucher
+  ZFMK-TIS-2614652" (Empididae), matches barcode_86's hoverfly OTUs as
+  closely as 49 *Eristalis tenax* records (Syrphidae), so they stop at
+  order Diptera: 321,216 of 329,284 order-Diptera reads (98%; 17% of the
+  barcode). By identity: 94,757 at >= 99% (would be *E. tenax*), 170,455
+  at 97-99% (*Eristalis*), 56,004 below 97% (Syrphidae).
+
+Checked over all OTUs at >= 99% identity held above species in
+barcodes 71/53/79/86 (within-margin species sharing one epithet across
+genera, or all but one of >= 10 hits naming one species): these two are
+the only large cases (325,673 and 93,941 reads; the next largest,
+*Myzus persicae* with one *M. mumecola* record in barcode_53, is 2,031).
+Other patterns hold 44k reads above species in barcode_71 and 91k in
+barcode_79, not examined here.
+
+Options, not yet decided: map names to GBIF's accepted names before the
+LCA (fixes synonyms generally; `gbif_check` already resolves names);
+exclude verified bad accessions through a config list (transparent, one
+record at a time); or let the LCA tolerate one dissenting record among
+many (general, but it also settles real near-ties by vote, e.g. mock
+*Macroglossum stellatarum* with one *M. joannisi* record).
+
+## Outputs marked current without rerunning (2026-12-07)
+
+`snakemake --touch` on every taxonomy output and cross-bin duplicate
+table of barcodes 71/53/79/86 and mock01-10 (294 targets, 2,088 jobs),
+after rerunning each job Snakemake gave its own reason for into a
+scratch directory and comparing with the file on disk:
+
+- `check_basecall_model` 53/79/86: the script was edited on 2026-10-06,
+  after these checks ran. Rerun: identical `.ok` files.
+- `length_gate` 71 (six bins): demux reran on 2026-11-30 for the
+  single-primer rebuild, but the primer-pair bins were not re-gated.
+  Re-gating reproduces the gated files exactly (decompressed content).
+- `demux_incomplete` mock01-10: Snakemake's record held the pre-fix
+  command (the fixed script had been run by hand on 2026-11-16). The
+  current rule reproduces all 110 files exactly.
+- `polish` 71 `LepiLuc` / `LCO_HCO`: last run 2026-08-31, before later
+  polish changes. 7 and 3 reads, all singletons below `polish.min_reads`,
+  so nothing is polished; the current script's output is byte-identical.
+- `blast`: `-mt_mode 2`, see the threading section.
+
+Every other job was flagged only because one of these was upstream. The
+deleted temporary `input.fasta` files were regenerated first (a touch
+cannot pass a missing temp file) and Snakemake removed them again.
+Barcode 16 was left out: it was never fully processed. Afterwards,
+`snakemake -n` on the same targets: nothing to be done.
