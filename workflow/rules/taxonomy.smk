@@ -186,11 +186,11 @@ def _has_site(barcode):
 
 
 rule congener_check:
-    """Flag species-rank calls whose nearest congener sits close behind in
-    the BLAST hits, and whether that congener occurs in the sample's
-    country -- see workflow/scripts/congener_check.py for the mock-community
-    evidence behind this (small gap = ambiguous, not wrong; geography is
-    what separated the mock's two wrong species calls). Flag only.
+    """Flag species-rank calls with congeners close behind in the BLAST
+    hits, and whether any of them occurs in the sample's country -- see
+    workflow/scripts/congener_check.py for the mock-community evidence
+    behind this (small gap = ambiguous, not wrong; geography is what
+    separated the mock's two wrong species calls). Flag only.
     """
     input:
         blast="results/logs/blast/{barcode}_{amplicon}.tsv",
@@ -208,6 +208,8 @@ rule congener_check:
         ),
         min_query_coverage=config["taxonomy"]["min_query_coverage"],
         min_gap=config["confidence"]["min_congener_gap"],
+        # a full hit list ending inside the gap can hide close congeners
+        max_hits=config["taxonomy"]["max_hits_per_query"],
     log:
         "results/logs/congener_check/{barcode}_{amplicon}.log",
     conda:
@@ -222,6 +224,7 @@ rule congener_check:
             {params.country_args} \
             --min-query-coverage {params.min_query_coverage} \
             --min-gap {params.min_gap} \
+            --max-hits {params.max_hits} \
             --out {output} \
             > {log} 2>&1
         """

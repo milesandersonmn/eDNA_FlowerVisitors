@@ -113,29 +113,72 @@ vs *B. humilis*). A small gap therefore means ambiguous, not wrong;
 geography is the extra discriminator. `confidence.min_congener_gap`
 (3%) is the conventional COI barcode gap, not fitted.
 
-barcode_71, the 28 named non-thrips species calls with >=5 reads, best
-result across each taxon's OTUs:
-- clear gap (>=3%) or close congener absent from Germany (17):
-  *Eupithecia distinctaria, Calocoris affinis, Cephalops obtusinervis,
-  Teucriogethes obscurus, Anaspis rufilabris, Larinus obtusus, Orius
-  niger, Phytocoris populi, Cnephasia pasiuana, Eusphalerum pallens,
-  Hylaeus difformis, Hypera viciae, Nemophora cupriacella, Empis
-  prodromus, Tephritis neesii, Terellia longicauda, Sideridis rivularis*
-- ambiguous, close congener present in Germany or unnamed BOLD BIN (5):
-  *Stenotus binotatus, Ozirhincus anthemidis, Stictopleurus
-  punctatonervosus* (per-OTU: nearest is *S. minutus*, absent from DE,
-  tied with an unnamed *Stictopleurus* sp.)*, Crambus lathoniellus* (vs
-  *C. pascuella*), *Olibrus millefolii* (vs *O. aeneus*)
+barcode_71, the 28 named non-thrips species calls with >=5 polished reads
+over all 19 bins (re-counted 2026-12-02 after the fixes below; the
+2026-11-16 count was 17/5/6, with *Tephritis neesii*, *Terellia
+longicauda* and *Sideridis rivularis* then robust). Per taxon, OTUs
+without a usable congener test are uninformative; of the rest, one
+ambiguous OTU makes the taxon ambiguous:
+- robust, clear gap (>=3%) or every close congener absent from Germany
+  (14): *Eupithecia distinctaria, Calocoris affinis, Cephalops
+  obtusinervis, Teucriogethes obscurus, Anaspis rufilabris, Larinus
+  obtusus, Orius niger, Phytocoris populi, Cnephasia pasiuana,
+  Eusphalerum pallens, Hylaeus difformis, Hypera viciae, Nemophora
+  cupriacella, Empis prodromus*
+- ambiguous, a close congener recorded in Germany or unnamed (7):
+  *Stenotus binotatus* (unnamed *Stenotus* BIN, 0.5%), *Ozirhincus
+  anthemidis* (*O. millefolii*), *Tephritis neesii* (8 congeners within
+  3%, incl. *T. angustipennis* and *T. cometa*), *Stictopleurus
+  punctatonervosus* (*S. minutus*, absent from DE, tied with an unnamed
+  *Stictopleurus* sp.), *Terellia longicauda* (*T. serratulae* tied with
+  the absent *T. nigripalpis*), *Crambus lathoniellus* (*C. ericella*, *C.
+  pascuella*), *Olibrus millefolii* (*O. aeneus*)
 - untestable, no congener among the hits (6): *Anastrangalia
   sanguinolenta, Malvapion malvae, Fabogethes nigrescens, Acanthiophilus
-  helianthi, Pontoturania posterana, Rhagonycha fulva*
+  helianthi, Pontoturania posterana, Rhagonycha fulva*; hit list cut off
+  inside the gap (1): *Sideridis rivularis* (*S. honeyi*, absent, 1.7%)
 
 Per-OTU results can mix within one taxon (*E. distinctaria*: 6 OTUs
-clear_gap, 103 no_congener_in_hits); a per-taxon summary should take the
-most informative OTU. Only 7 of 167 no-congener OTUs had every hit equal
-to the called species (`hits_saturated_by_species`, i.e. a
-max_hits_per_query cutoff); the rest genuinely had no congener in the
-hit list.
+clear_gap, 103 no_congener_in_hits), hence the rule above. Weighting
+the robust/ambiguous OTUs by reads instead changes 3 taxa in the four
+field barcodes (barcode_53 *Pinalitus cervinus*, 333 robust vs 7
+ambiguous reads; barcode_79 *Orius niger* and *Atylotus rusticus*). On
+2026-11-16 only 7 of 167 no-congener OTUs had every hit equal to the
+called species (`hits_saturated_by_species`); the rest had no congener in
+the hit list -- though some of those lists are cut off inside the gap
+(see below), so "no congener" does not always mean the database lacks
+one.
+
+**Fixed 2026-12-02: every congener within the gap is checked.** The first
+version looked only at the nearest congener, with ties going to whichever
+reference BLAST listed first, so a second congener within 3% was never
+seen. In barcodes 71/53/79/86, 665 of 675 OTUs labelled
+`close_congener_absent_from_country` had another congener within 3% that
+was unnamed (650, almost all barcode_79 *Stictopleurus punctatonervosus*:
+*S. minutus*, absent from Germany, ties an unnamed *Stictopleurus* sp. at
+98.8%) or recorded in Germany (15: *Lygus gemellatus*, tied with *L.
+pratensis* and *L. wagneri*; *Tephritis neesii*; *Terellia longicauda*);
+3 `close_unnamed_congener` OTUs also had one in Germany. Now the most
+cautious state among all congeners within the gap sets the label, and a
+`close_congeners` column lists them with their states.
+
+"Absent" also requires the hit list to reach past the gap. The
+*Stictopleurus* list is the full 50 hits (41 *S. punctatonervosus*, 5 *S.
+minutus*, 4 unnamed), all >= 98.77%, while the database holds the German
+*S. abutilon* (16 sequences), *S. crassicornis* (18) and *S. pictus* (4);
+none appears in the hits of any of the 702 *S. punctatonervosus* OTUs.
+When BLAST returned `max_hits_per_query` subjects and the last is within
+the gap, a would-be `close_congener_absent_from_country` is now
+`hits_truncated_within_gap` (untestable): 6 of the remaining 10 OTUs
+(*Semiaphis dauci*, *Sideridis rivularis*). A list counts as cut off
+inside the gap when it holds `max_hits_per_query` distinct subjects and
+the weakest one's best identity is within the gap of the called
+species. Truncation is common -- 1,957 of 2,103
+`hits_saturated_by_species` and 114 of 326 `no_congener_in_hits` OTUs --
+but those labels are untestable already.
+
+Flags only: no call, confidence tier or taxon summary changed, and the
+mock community (no country) kept every label.
 
 ### Open: GBIF "> 0 records" is too lax a range test
 
