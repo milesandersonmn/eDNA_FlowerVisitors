@@ -15,7 +15,8 @@
 #                          deeper hit lists for the calls it could not
 #                          test, plus a GBIF country fallback
 # rule confidence_tier:    per-OTU high/low flag with reasons
-# rule taxon_summary:      per-sample taxa, pooled over all amplicon bins
+# rule taxon_summary:      per-sample taxa, pooled over all amplicon bins,
+#                          with each species call's robustness class
 # rule decontam:           a sample's taxa -> flagged (never dropped)
 #                          against its own sequencing run: the run's
 #                          negative control and its other samples
@@ -32,6 +33,17 @@
 # German and Madagascar sites. Geographic plausibility is instead a per-
 # sample downstream check (rule gbif_plausibility below), against that
 # sample's actual site -- not a DB-build-time filter.
+
+# The rules that look names up at NCBI or GBIF (lca_assign,
+# gbif_plausibility, congener_check, congener_recheck) hold a lock on the
+# shared cache in results/ they fetch into, so jobs needing the same cache
+# fetch one at a time while the others wait -- each holding a core. In the
+# deep-recheck run of 2026-12-08, waiting rechecks kept 8-thread BLAST jobs
+# from starting for 54 of 98 minutes. resources: lookups=1 runs one such
+# job at a time; the rest wait in Snakemake's queue without a core. With
+# the caches filled they take seconds (a recheck of the largest bin: 4 s).
+# Override with --resources lookups=N.
+workflow.global_resources.setdefault("lookups", 1)
 
 
 rule blast:
@@ -107,6 +119,8 @@ rule lca_assign:
         api_key_args=lambda wc: (
             ["--api-key", config["ncbi"]["api_key"]] if config["ncbi"]["api_key"] else []
         ),
+    resources:
+        lookups=1,
     log:
         "results/logs/lca_assign/{barcode}_{amplicon}.log",
     conda:
@@ -162,6 +176,8 @@ rule gbif_plausibility:
         country=lambda wc: config["country_iso"][samples.loc[wc.barcode, "country"]],
         continent=lambda wc: config["country_continent"][samples.loc[wc.barcode, "country"]],
         min_continent_share=config["gbif"]["min_continent_share"],
+    resources:
+        lookups=1,
     log:
         "results/logs/gbif_plausibility/{barcode}_{amplicon}.log",
     conda:
@@ -222,6 +238,8 @@ rule congener_check:
         # hits read as lca.py reads them
         exclude=",".join(config["taxonomy"]["exclude_accessions"] or []),
         accepted_args="--accepted-names" if config["taxonomy"]["gbif_accepted_names"] else "",
+    resources:
+        lookups=1,
     log:
         "results/logs/congener_check/{barcode}_{amplicon}.log",
     conda:
@@ -354,6 +372,8 @@ rule congener_recheck:
         ),
         ncbi_workers=config["taxonomy"]["ncbi_workers"],
         gbif_workers=config["gbif"]["workers"],
+    resources:
+        lookups=1,
     log:
         "results/logs/congener_recheck/{barcode}_{amplicon}.log",
     conda:
@@ -415,9 +435,12 @@ rule confidence_tier:
 rule taxon_summary:
     """Per-sample taxon table: pool each taxon's OTUs across all amplicon
     bins (primer-pair and single-primer) and re-apply the read floor to the
-    pooled total, for taxa with at least one polished OTU. Flags only --
-    see workflow/scripts/taxon_summary.py for the mock/barcode_71 evidence
-    behind the polished restriction."""
+    pooled total, for taxa with at least one polished OTU. Species calls
+    also get a robustness class (robust / ambiguous / untestable) from
+    their OTUs' congener labels, decided by the majority of polished
+    reads. Flags only -- see workflow/scripts/taxon_summary.py for the
+    mock/barcode_71 evidence behind the polished restriction and the
+    rule for the class."""
     input:
         confidence=expand("results/taxonomy/{{barcode}}/{amplicon}.confidence.tsv",
                           amplicon=AMPLICONS + [f"{p}_incomplete" for p in INCOMPLETE_PRIMERS]),

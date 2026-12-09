@@ -141,7 +141,9 @@ ambiguous OTU makes the taxon ambiguous:
 After the naming fix of 2026-12-07 (GBIF accepted names, see the section
 on synonyms below): 29 calls, 15 robust / 7 ambiguous / 7 untestable;
 with the deeper hit lists of 2026-12-08 (section "Untestable species
-calls" below): 19 / 9 / 1.
+calls" below): 19 / 9 / 1; with the majority-of-reads rule of
+2026-12-09, which replaces "one ambiguous OTU makes the taxon ambiguous"
+(section "Robustness class in the final table"): 20 / 8 / 1.
 New: *Meligethes planiusculus* (31 reads, robust; nearest congener
 *Afrogethes canariensis*, absent from Germany, 1.9%). Renamed to GBIF's
 accepted names: *Crambus lathoniellus* is now *C. nemorella*,
@@ -415,16 +417,20 @@ punctatonervosus* 23.2%, *T. tabaci* 11.0%; barcode_86 *T. tabaci* 18.6%,
 intermedius* 2.3%, *Rhagonycha fulva* 1.6%.
 
 Species-call robustness (named non-thrips species calls with >=5 polished
-reads, rule as for barcode_71 above), with the deeper hit lists and GBIF
-fallback of 2026-12-08 (section "Untestable species calls" below).
-Before those 29/15/7/7, 25/7/8/10, 31/9/13/9, 29/11/9/9; before the
-naming fix 28/14/7/7, 25/7/8/10, 30/8/13/9, 28/10/9/9:
+reads), now the `robustness` column of `taxon_summary` and the final
+table: with the deeper hit lists and GBIF fallback of 2026-12-08 and the
+majority-of-reads rule of 2026-12-09 (sections "Untestable species calls"
+and "Robustness class in the final table" below). With the deeper lists
+under the earlier rule (one ambiguous OTU makes the call ambiguous)
+29/19/9/1, 25/14/10/1, 31/15/15/1, 29/17/10/2; before the deeper lists
+29/15/7/7, 25/7/8/10, 31/9/13/9, 29/11/9/9; before the naming fix
+28/14/7/7, 25/7/8/10, 30/8/13/9, 28/10/9/9:
 
 | barcode | calls | robust | ambiguous | untestable |
 |---|---:|---:|---:|---:|
-| 71 | 29 | 19 | 9 | 1 |
-| 53 | 25 | 14 | 10 | 1 |
-| 79 | 31 | 15 | 15 | 1 |
+| 71 | 29 | 20 | 8 | 1 |
+| 53 | 25 | 15 | 9 | 1 |
+| 79 | 31 | 17 | 13 | 1 |
 | 86 | 29 | 17 | 10 | 2 |
 
 Two of the largest signals are ambiguous: *S. punctatonervosus* (unnamed
@@ -453,10 +459,10 @@ have their sources among the run's 65 other barcodes. The negative
 control (or the run's other barcodes, to find the sources) is needed to
 tell. Barcode 93, the run's negative control, answers part of this
 (section "Negative control" at the end). The 5-read floor does not
-separate them: *S. punctatonervosus* reaches 20-44 reads, and 10 of the
-19 robust barcode_71 calls are in this shared set (53: 11 of 14; 79: 10
-of 15; 86: 11 of 17; before the deeper hit lists 8 of 15, 5 of 7, 6 of
-9, 6 of 11).
+separate them: *S. punctatonervosus* reaches 20-44 reads, and 11 of the
+20 robust barcode_71 calls are in this shared set (53: 11 of 15; 79: 11
+of 17; 86: 11 of 17), the same 11 species in each; before the deeper
+hit lists 8 of 15, 5 of 7, 6 of 9, 6 of 11.
 
 **Single-primer rebuild effect** (fixed `demux_incomplete.py`, 11
 single-primer bins instead of 4; old outputs in
@@ -665,13 +671,14 @@ robust (the test's 20, plus *Malvapion malvae* in all four barcodes
 through the fallback: no other *Malvapion* recorded in Germany), 6
 ambiguous (as in the test), 5 untestable (*Pontoturania posterana* in
 all four; *Mordella brachyura* in barcode_86, 8 other German *Mordella*
-species, none sequenced). One robust call became ambiguous:
-*Eupithecia distinctaria* in barcode_71 (33,171 reads). 177 of its 183
-polished OTUs show a clear gap or only congeners absent from Germany and
-one (5 reads) stays untestable, but 5 OTUs (65 reads, 0.2%) of the
-single-primer bin `CO1CFMRa_incomplete` have an unnamed *Eupithecia* BIN
-(BOLD:AAI5078) 2.9% behind, and one ambiguous OTU makes the call
-ambiguous. Weighting by reads would keep it robust.
+species, none sequenced). One robust call became ambiguous under the
+rule then used: *Eupithecia distinctaria* in barcode_71 (33,171 reads).
+177 of its 183 polished OTUs show a clear gap or only congeners absent
+from Germany and one (5 reads) stays untestable, but 5 OTUs (65 reads,
+0.2%) of the single-primer bin `CO1CFMRa_incomplete` have unnamed
+*Eupithecia* BINs (BOLD:AAE0219, AAI5078, ACP6848) 1.9-2.9% behind, and
+one ambiguous OTU made the call ambiguous. Under the majority-of-reads
+rule of 2026-12-09 it is robust.
 
 Mock community (no country, so no fallback): 82 OTUs rechecked; species
 calls: *Bombus pascuorum* untestable -> ambiguous (a named congener
@@ -680,18 +687,17 @@ within the gap, country unknown), *Zodion cinereum* untestable -> robust.
 Cost for the 14 samples: 1 h 39 min on 10 cores, including a network
 outage that failed 12 rechecks (rerun). Deep BLAST took 44 job-minutes;
 most of the rest was the one-time GBIF lookups, done by one job at a
-time while later rechecks waited. Open for the 90-barcode run: a waiting
-recheck holds a core, which keeps an 8-thread deep BLAST from starting.
-A deep BLAST ran for only 44 of the 98 minutes between the first and
-the last, and in all 54 idle minutes three or more rechecks held cores.
-The deep lists take 67 MB gzipped (`results/logs/blast_deep/`).
+time while later rechecks waited. A waiting recheck holds a core, which
+kept 8-thread deep BLAST jobs from starting: a deep BLAST ran for only
+44 of the 98 minutes between the first and the last, and in all 54 idle
+minutes three or more rechecks held cores (fixed 2026-12-09, section
+"Robustness class in the final table"). The deep lists take 67 MB
+gzipped (`results/logs/blast_deep/`).
 
 Flags only: no call, confidence tier or taxon summary changed (all 14
-taxon summaries byte-identical). Open: nothing downstream reads the
-labels yet. `confidence_tier.py` passes the `species_check` column
-through without using it, and neither `taxon_summary` nor the final
-table has a per-call class; the per-call counts in this document were
-computed outside the pipeline.
+taxon summaries byte-identical). Nothing downstream read the labels at
+first (`confidence_tier.py` passes `species_check` through unused); from
+2026-12-09 `taxon_summary` turns them into a per-call class.
 
 ## Negative control (barcode 93) and decontamination (2026-12-08)
 
@@ -777,3 +783,75 @@ these the control shows nothing at species or genus level and none of
 the four samples is a large source, so this control cannot say whether
 they are real, cross-talk from barcodes outside our four, or
 contamination before PCR.
+
+## Robustness class in the final table, and one lookup job at a time (2026-12-09)
+
+**Per-call class.** `taxon_summary` now gives every species call a
+`robustness` class from the `species_check` labels of its polished OTUs,
+with `robust_reads`, `ambiguous_reads` and `untestable_reads` (the
+polished reads behind each class) and `close_congeners` (the congeners
+that make OTUs of the call ambiguous, with their state and smallest gap
+behind the call, the 10 closest). `decontam` and `taxa_table` carry the
+columns into `results/final/taxa_detected.tsv`. A call is robust when its
+robust OTUs hold at least `confidence.min_reads_high` (5) polished reads
+and at least as many as its ambiguous OTUs, or when it has robust OTUs
+only; otherwise ambiguous if any OTU is; otherwise untestable. Untested
+reads count for neither side. Robust labels: `clear_gap`,
+`close_congener_absent_from_country`, `no_congener_in_country`.
+Ambiguous: `close_congener_in_country`, `close_unnamed_congener`, and
+`close_congener_country_unknown` (samples without a country: mock,
+control; a close named congener cannot be ruled out) and
+`close_congener_unverified` (none in the field samples). Placeholder
+names and OTUs demoted by the range check get no class, and unpolished
+OTUs (single raw reads) do not count.
+
+**Why the majority of reads.** The OTUs of one species scatter around
+the 3% gap: barcode_86 *Eristalis tenax*, bin `LCO_CFMRa`, holds 20,488
+reads in OTUs with *E. gomojunovae* 2.78% behind and 2,603 in OTUs whose
+nearest congener is 3.11% behind, so a large call always has OTUs on
+both sides of the line. The earlier rule (one ambiguous OTU makes the
+call ambiguous) let 65 reads overturn *E. distinctaria*'s 33,101. A rule
+calling a species robust whenever its robust OTUs reach 5 reads was
+tried and rejected: it made the largest ambiguous calls robust on their
+stray OTUs, *S. punctatonervosus* in 79 (1,231 robust reads against
+538,729 with an unnamed *Stictopleurus* sp. close behind), *E. tenax* in
+86 (7,033 against 169,925), *Rhagonycha fulva* in 86 (14% of its reads
+robust), *Orthops kalmii* (10%) and *Crambus nemorella* in 53/79/86
+(16-36%).
+
+Named non-thrips species calls with >= 5 polished reads, robust /
+ambiguous / untestable:
+
+| barcode | calls | one ambiguous OTU decides | robust OTUs >= 5 reads | majority of reads (adopted) |
+|---|---:|---|---|---|
+| 71 | 29 | 19 / 9 / 1 | 20 / 8 / 1 | 20 / 8 / 1 |
+| 53 | 25 | 14 / 10 / 1 | 16 / 8 / 1 | 15 / 9 / 1 |
+| 79 | 31 | 15 / 15 / 1 | 19 / 11 / 1 | 17 / 13 / 1 |
+| 86 | 29 | 17 / 10 / 2 | 21 / 6 / 2 | 17 / 10 / 2 |
+
+Newly robust under the adopted rule: *E. distinctaria* (71; 99.8% of its
+robust and ambiguous reads robust), *Pinalitus cervinus* (53, 98%),
+*Orius niger* (79, 97%) and *Atylotus rusticus* (79, 51%: 93 robust
+reads against 90, borderline). The 17 named species found in all four
+samples get the same class in each: 11 robust, 5 ambiguous (*Crambus
+nemorella*, *Ozirhincus anthemidis*, *R. fulva*, *S. punctatonervosus*,
+*Tephritis neesii*), 1 untestable (*Pontoturania posterana*).
+
+Final table: 163 species rows in the four field samples, 91 robust, 44
+ambiguous, 5 untestable and 23 without a class (placeholder names,
+unpolished-only or range-demoted calls); of those passing
+decontamination, 68 / 32 / 1 / 19. Every other column is unchanged (856
+rows). An independent recomputation from the confidence tables agreed
+for every species call of all 15 samples.
+
+**One lookup job at a time.** `lca_assign`, `gbif_plausibility`,
+`congener_check` and `congener_recheck` hold a lock on the shared cache
+they fetch into, so jobs needing the same cache fetched one at a time
+while the others waited holding a core (the 54 idle BLAST minutes
+above). They now declare `resources: lookups=1`, and `taxonomy.smk` sets
+the limit to 1 unless `--resources lookups=N` is given, so waiting jobs
+queue in Snakemake without a core. Checked on a toy workflow: four
+2-second jobs ran back to back with the limit and two at a time with
+`--resources lookups=2`, while jobs without the resource ran alongside.
+Resources are not part of Snakemake's code-change check, so nothing
+reran. With the caches filled, a recheck of the largest bin takes 4 s.
