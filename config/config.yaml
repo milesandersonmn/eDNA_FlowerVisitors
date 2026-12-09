@@ -186,6 +186,14 @@ taxonomy:
   max_hits_per_query: 50  # blastn -max_target_seqs: enough for the LCA margin
                            # to see real ties, without pulling every one of a
                            # well-represented species' many redundant records
+  # Species calls the congener check cannot test on that list (no congener
+  # among the hits, every hit the species itself, or the list cut off inside
+  # the gap) are searched again with up to this many hits (rule deep_blast),
+  # for the congener check only, never the LCA call: deeper lists hold more
+  # misidentified records that tie with the true species. Test on barcodes
+  # 71/53/79/86: 26 of 35 untestable species calls became testable
+  # (docs/taxonomy_diagnostics.md).
+  deep_max_hits: 5000
   # Tuned for single-barcode dev/prototyping on a 12-core workstation, NOT
   # the eventual multi-barcode production run -- unlike clustering's
   # threads:4 (deliberately fixed to leave room for barcode-level job
@@ -265,6 +273,11 @@ country_continent:
   Madagascar: AFRICA
 gbif:
   min_continent_share: 0.01
+  # GBIF lookups in flight at once when rule congener_recheck resolves the
+  # accepted names in its deep hit lists (thousands of species; one at a
+  # time took about an hour per 8,000 names). Only one job fetches at a
+  # time, so this is the total load on GBIF.
+  workers: 4
 
 # --- NCBI E-utilities contact ---
 # Required by NCBI for bulk/automated use (reference DB build + the on-demand

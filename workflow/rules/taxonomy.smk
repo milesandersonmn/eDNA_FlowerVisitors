@@ -9,6 +9,13 @@
 #                          to have a resolvable "country" in config/samples.tsv
 #                          (only barcode 71 does right now; others fail loudly
 #                          rather than silently skip the check).
+# rule congener_check:     species calls -> how far behind the nearest
+#                          congener is, and whether it occurs in-country
+# rule untestable_otus, deep_blast, congener_recheck:  the same check on
+#                          deeper hit lists for the calls it could not
+#                          test, plus a GBIF country fallback
+# rule confidence_tier:    per-OTU high/low flag with reasons
+# rule taxon_summary:      per-sample taxa, pooled over all amplicon bins
 # rule negative_control_noise_floor:  the negative control's own OTUs -> a
 #                          real, measured per-amplicon noise floor (read
 #                          support + observed taxa), instead of guessing
@@ -199,7 +206,9 @@ rule congener_check:
     hits, and whether any of them occurs in the sample's country -- see
     workflow/scripts/congener_check.py for the mock-community evidence
     behind this (small gap = ambiguous, not wrong; geography is what
-    separated the mock's two wrong species calls). Flag only.
+    separated the mock's two wrong species calls). Flag only. OTUs this
+    leaves untestable are searched again with deeper hit lists (rules
+    untestable_otus, deep_blast, congener_recheck).
     """
     input:
         blast="results/logs/blast/{barcode}_{amplicon}.tsv",
@@ -246,6 +255,142 @@ rule congener_check:
         """
 
 
+rule untestable_otus:
+    """The OTUs whose species call congener_check left untestable on the
+    standard hit list, as queries for rule deep_blast: all of them, and
+    separately those with no congener among their hits or a list cut off
+    inside the gap (also searched with dc-megablast). See
+    workflow/scripts/untestable_otus.py."""
+    input:
+        species="results/taxonomy/{barcode}/{amplicon}.species.tsv",
+        otus="results/otus/{barcode}/{amplicon}.fasta",
+        script="workflow/scripts/untestable_otus.py",
+        # the label sets are congener_check.py's
+        labels_module="workflow/scripts/congener_check.py",
+    output:
+        all=temp("results/logs/blast_deep/{barcode}_{amplicon}.megablast.fasta"),
+        sensitive=temp("results/logs/blast_deep/{barcode}_{amplicon}.dc-megablast.fasta"),
+    log:
+        "results/logs/untestable_otus/{barcode}_{amplicon}.log",
+    conda:
+        "../envs/python.yaml"
+    shell:
+        r"""
+        python {input.script} \
+            --species {input.species} \
+            --otus {input.otus} \
+            --out-all {output.all} \
+            --out-sensitive {output.sensitive} \
+            > {log} 2>&1
+        """
+
+
+rule deep_blast:
+    """Search the untestable OTUs again with up to taxonomy.deep_max_hits
+    hits, for rule congener_recheck only: the LCA call keeps the standard
+    list (workflow/scripts/congener_check.py, "Deeper hit lists").
+    megablast, the standard search's task, for all of them; dc-megablast
+    as well for those with no congener among their hits or a list cut off
+    inside the gap, since its discontiguous seeds reach more distant
+    congeners (7 of 41 such OTUs found one only that way in the test).
+    Kept gzipped (~5,000 lines per OTU, ~12x smaller); an empty query file
+    gives an empty list."""
+    input:
+        all="results/logs/blast_deep/{barcode}_{amplicon}.megablast.fasta",
+        sensitive="results/logs/blast_deep/{barcode}_{amplicon}.dc-megablast.fasta",
+        db_marker=f"{config['reference_db']}.njs",
+    output:
+        megablast="results/logs/blast_deep/{barcode}_{amplicon}.megablast.tsv.gz",
+        dc_megablast="results/logs/blast_deep/{barcode}_{amplicon}.dc-megablast.tsv.gz",
+    params:
+        db=config["reference_db"],
+        max_hits=config["taxonomy"]["deep_max_hits"],
+        mt_mode=config["taxonomy"]["blast_mt_mode"],
+    log:
+        "results/logs/blast_deep/{barcode}_{amplicon}.log",
+    conda:
+        "../envs/blast.yaml"
+    threads: config["taxonomy"]["blast_threads"]
+    shell:
+        r"""
+        : > {log}
+        search() {{  # query FASTA, blastn task, gzipped output
+            if [ -s "$1" ]; then
+                blastn -task "$2" -query "$1" -db {params.db} \
+                    -outfmt "6 qseqid sseqid pident qcovhsp" \
+                    -max_target_seqs {params.max_hits} \
+                    -num_threads {threads} -mt_mode {params.mt_mode} \
+                    2>> {log} | gzip -c > "$3"
+            else
+                gzip -c < /dev/null > "$3"
+            fi
+        }}
+        search {input.all} megablast {output.megablast}
+        search {input.sensitive} dc-megablast {output.dc_megablast}
+        """
+
+
+rule congener_recheck:
+    """Repeat the congener check on the deep hit lists for the OTUs the
+    standard list left untestable, then give those still untestable the
+    GBIF country fallback (not for samples without a collection site).
+    Every other row passes through unchanged. See
+    workflow/scripts/congener_check.py, "Deeper hit lists" and "Country
+    fallback". Flag only.
+    """
+    input:
+        species="results/taxonomy/{barcode}/{amplicon}.species.tsv",
+        deep=["results/logs/blast_deep/{barcode}_{amplicon}.megablast.tsv.gz",
+              "results/logs/blast_deep/{barcode}_{amplicon}.dc-megablast.tsv.gz"],
+        script="workflow/scripts/congener_check.py",
+        gbif_module="workflow/scripts/gbif_check.py",
+        # imported to resolve the accessions only the deep lists reach
+        lca_module="workflow/scripts/lca.py",
+    output:
+        "results/taxonomy/{barcode}/{amplicon}.species_deep.tsv",
+    params:
+        country_args=lambda wc: (
+            ["--country", config["country_iso"][samples.loc[wc.barcode, "country"]]]
+            if _has_site(wc.barcode) else []
+        ),
+        min_query_coverage=config["taxonomy"]["min_query_coverage"],
+        min_gap=config["confidence"]["min_congener_gap"],
+        # the deep lists' length, for the cut-off test
+        max_hits=config["taxonomy"]["deep_max_hits"],
+        exclude=",".join(config["taxonomy"]["exclude_accessions"] or []),
+        accepted_args="--accepted-names" if config["taxonomy"]["gbif_accepted_names"] else "",
+        email=config["ncbi"]["email"],
+        api_key_args=lambda wc: (
+            ["--api-key", config["ncbi"]["api_key"]] if config["ncbi"]["api_key"] else []
+        ),
+        ncbi_workers=config["taxonomy"]["ncbi_workers"],
+        gbif_workers=config["gbif"]["workers"],
+    log:
+        "results/logs/congener_recheck/{barcode}_{amplicon}.log",
+    conda:
+        "../envs/python.yaml"
+    shell:
+        r"""
+        python {input.script} --recheck \
+            --blast-tsv {input.deep} \
+            --taxonomy {input.species} \
+            --lineage-cache-dir results/.taxonomy_cache \
+            --email {params.email} \
+            {params.api_key_args} \
+            --ncbi-workers {params.ncbi_workers} \
+            --gbif-cache-dir results/.gbif_cache \
+            --gbif-workers {params.gbif_workers} \
+            {params.country_args} \
+            --min-query-coverage {params.min_query_coverage} \
+            --min-gap {params.min_gap} \
+            --max-hits {params.max_hits} \
+            --exclude-accessions "{params.exclude}" \
+            {params.accepted_args} \
+            --out {output} \
+            > {log} 2>&1
+        """
+
+
 rule confidence_tier:
     """Flag (never filter) each OTU's taxon call as high/low confidence,
     for samples with no replicate siblings to check consistency against --
@@ -256,7 +401,7 @@ rule confidence_tier:
     input:
         clstr="results/otus/{barcode}/{amplicon}.fasta.clstr",
         consensus_clean="results/consensus_clean/{barcode}/{amplicon}.fasta",
-        taxonomy="results/taxonomy/{barcode}/{amplicon}.species.tsv",
+        taxonomy="results/taxonomy/{barcode}/{amplicon}.species_deep.tsv",
         script="workflow/scripts/confidence_tier.py",
     output:
         "results/taxonomy/{barcode}/{amplicon}.confidence.tsv",

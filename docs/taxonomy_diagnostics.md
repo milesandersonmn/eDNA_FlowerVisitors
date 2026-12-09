@@ -139,7 +139,9 @@ ambiguous OTU makes the taxon ambiguous:
   inside the gap (1): *Sideridis rivularis* (*S. honeyi*, absent, 1.7%)
 
 After the naming fix of 2026-12-07 (GBIF accepted names, see the section
-on synonyms below): 29 calls, 15 robust / 7 ambiguous / 7 untestable.
+on synonyms below): 29 calls, 15 robust / 7 ambiguous / 7 untestable;
+with the deeper hit lists of 2026-12-08 (section "Untestable species
+calls" below): 19 / 9 / 1.
 New: *Meligethes planiusculus* (31 reads, robust; nearest congener
 *Afrogethes canariensis*, absent from Germany, 1.9%). Renamed to GBIF's
 accepted names: *Crambus lathoniellus* is now *C. nemorella*,
@@ -413,15 +415,17 @@ punctatonervosus* 23.2%, *T. tabaci* 11.0%; barcode_86 *T. tabaci* 18.6%,
 intermedius* 2.3%, *Rhagonycha fulva* 1.6%.
 
 Species-call robustness (named non-thrips species calls with >=5 polished
-reads, rule as for barcode_71 above; before the naming fix 28/14/7/7,
-25/7/8/10, 30/8/13/9, 28/10/9/9):
+reads, rule as for barcode_71 above), with the deeper hit lists and GBIF
+fallback of 2026-12-08 (section "Untestable species calls" below).
+Before those 29/15/7/7, 25/7/8/10, 31/9/13/9, 29/11/9/9; before the
+naming fix 28/14/7/7, 25/7/8/10, 30/8/13/9, 28/10/9/9:
 
 | barcode | calls | robust | ambiguous | untestable |
 |---|---:|---:|---:|---:|
-| 71 | 29 | 15 | 7 | 7 |
-| 53 | 25 | 7 | 8 | 10 |
-| 79 | 31 | 9 | 13 | 9 |
-| 86 | 29 | 11 | 9 | 9 |
+| 71 | 29 | 19 | 9 | 1 |
+| 53 | 25 | 14 | 10 | 1 |
+| 79 | 31 | 15 | 15 | 1 |
+| 86 | 29 | 17 | 10 | 2 |
 
 Two of the largest signals are ambiguous: *S. punctatonervosus* (unnamed
 *Stictopleurus* sp. tied with *S. minutus*, and the three German
@@ -448,8 +452,9 @@ species 0.8-11%, so if all of them are cross-talk, the smaller ones must
 have their sources among the run's 65 other barcodes. The negative
 control (or the run's other barcodes, to find the sources) is needed to
 tell. The 5-read floor does not separate them: *S. punctatonervosus*
-reaches 20-44 reads, and 8 of the 15 robust barcode_71 calls are in this
-shared set (53: 5 of 7; 79: 6 of 9; 86: 6 of 11).
+reaches 20-44 reads, and 10 of the 19 robust barcode_71 calls are in
+this shared set (53: 11 of 14; 79: 10 of 15; 86: 11 of 17; before the
+deeper hit lists 8 of 15, 5 of 7, 6 of 9, 6 of 11).
 
 **Single-primer rebuild effect** (fixed `demux_incomplete.py`, 11
 single-primer bins instead of 4; old outputs in
@@ -574,3 +579,114 @@ deleted temporary `input.fasta` files were regenerated first (a touch
 cannot pass a missing temp file) and Snakemake removed them again.
 Barcode 16 was left out: it was never fully processed. Afterwards,
 `snakemake -n` on the same targets: nothing to be done.
+
+## Untestable species calls: deeper hit lists and a GBIF fallback (2026-12-07/08)
+
+35 species calls in barcodes 71/53/79/86 were untestable (201 polished
+OTUs): 12 saturated (all 50 hits are the called species), 3 with the
+list cut off inside the gap, 20 with no congener among the hits. Test:
+their OTUs re-BLASTed with `-max_target_seqs 5000` (megablast; also
+dc-megablast for the no-congener and cut-off ones), then the unchanged
+`congener_check.py` on the deep lists. Accepted names were resolved only
+for names in the call's genus or sharing its epithet (509 names, not the
+8,000+ species in the lists). Runtime: ~1 min megablast, ~3 min
+dc-megablast, ~7 min resolving the new accessions and names (one-time,
+cached).
+
+Result: 20 calls robust, 6 ambiguous, 9 still untestable.
+
+- Robust, e.g. *Meligethes nigrescens* (*M. varicollis* 5.1-5.7%
+  behind), *Acanthiophilus helianthi* (*A. brunneus* 5.3-5.6%),
+  *Eupithecia distinctaria* (*E. nachadira* 3.8%), *Teucriogethes
+  obscurus* (*T. nuragicus* 9.7%), *Anastrangalia sanguinolenta* (*A.
+  reyi* 9.4%), *Cnephasia pasiuana* (*C. ecullyana* 6.3%); *Sideridis
+  rivularis* and *Semiaphis dauci* (close congeners absent from Germany).
+- Ambiguous: *Rhagonycha fulva* in all four barcodes (*R. lignosa*,
+  recorded in Germany, 2.2% behind; one barcode_86 OTU ties it at 0%),
+  *Lasioglossum pauxillum* (*L. fulvicorne* 0.6%), *Eristalis tenax* in
+  barcode_79 (*E. rupium*, *E. horticola*, *E. obscura*, all recorded in
+  Germany, 2.5-2.9% behind).
+- Still untestable, each for a reason more hits cannot fix:
+  *Malvapion malvae* (4 barcodes) is the only *Malvapion* species GBIF
+  records in Germany, and the nearest other sequenced species of any
+  genus is 6-9% away. *Pontoturania posterana* (4) has its close
+  relatives in *Cochylis*, from which *Pontoturania* was split (*C.
+  pallidana*, recorded in Germany, 1.9% behind), which a same-genus test
+  cannot see; two North American *Zale* records (Erebidae) at 98-99% are
+  almost certainly misidentified. *Mordella brachyura* (barcode_86, 16S
+  bins): 8 other *Mordella* species occur in Germany, none with a
+  sequence in the database.
+
+The deep lists would also change a few calls if fed to `lca.py` (each
+<= 15 reads): more than 50 records tie at the best identity, including
+records of other hoverfly genera identical to *E. tenax* (*Allograpta*,
+*Betasyrphus*, *Eristalinus*) and unidentified "Nitidulidae sp.
+BOLD:AAH0069" records next to *M. nigrescens*. So deeper lists suit the
+congener check (records of other genera are not congeners) but would
+expose the LCA to more misidentified records.
+
+**In the pipeline from 2026-12-08** (rules `untestable_otus`,
+`deep_blast`, `congener_recheck`; `taxonomy.deep_max_hits: 5000`). Every
+OTU the standard check leaves untestable is searched again: megablast for
+all, dc-megablast as well for no-congener and cut-off OTUs (in the test,
+7 of 41 such OTUs found a congener only through dc-megablast). The check
+is repeated on the pooled lists for those OTUs only; every other OTU
+keeps its standard-list label, and the LCA call keeps the 50-hit list.
+Unlike the test, accepted names are resolved for every species in the
+deep lists, so the labels are exact (about 27,500 GBIF lookups for
+these 14 samples, one-time and cached, four at a time). New columns:
+`congener_search` (standard or deep) and `genus_in_country` (the
+fallback's evidence).
+
+**GBIF fallback.** An OTU still untestable after the deep search is
+labelled `no_congener_in_country` (robust) when GBIF records no other
+species of the call's genus in the country, under every genus the call
+has in NCBI or GBIF, and no hit of another genus within the 3% gap is
+recorded in the country, unnamed, or unknown to GBIF. The second
+condition stops the rule where a close relative sits in a genus the
+species was split from. GBIF itself files *Pontoturania posterana* under
+*Cochylis* (8 other species recorded in Germany, *C. pallidana* among
+them, 1.9% behind), so it stays untestable either way. A single
+in-country record of another species blocks the rule.
+
+Per OTU, barcodes 71/53/79/86: 2,650 OTUs rechecked (2,319 saturated,
+325 without a congener in the hits, 6 cut off inside the gap). Now 1,940
+`clear_gap`, 492 `close_congener_in_country`, 51
+`close_congener_absent_from_country`, 8 `close_unnamed_congener`, 6
+`no_congener_in_country`, and 153 still untestable (115 of them
+*Aeolothrips intermedius*, a thrips: no other *Aeolothrips* is
+sequenced in the database, and GBIF records 12 more species in Germany).
+
+Per call (named non-thrips species calls, >= 5 polished reads, as in the
+table of the field-barcodes section): of the 35 untestable calls, 24 are
+robust (the test's 20, plus *Malvapion malvae* in all four barcodes
+through the fallback: no other *Malvapion* recorded in Germany), 6
+ambiguous (as in the test), 5 untestable (*Pontoturania posterana* in
+all four; *Mordella brachyura* in barcode_86, 8 other German *Mordella*
+species, none sequenced). One robust call became ambiguous:
+*Eupithecia distinctaria* in barcode_71 (33,171 reads). 177 of its 183
+polished OTUs show a clear gap or only congeners absent from Germany and
+one (5 reads) stays untestable, but 5 OTUs (65 reads, 0.2%) of the
+single-primer bin `CO1CFMRa_incomplete` have an unnamed *Eupithecia* BIN
+(BOLD:AAI5078) 2.9% behind, and one ambiguous OTU makes the call
+ambiguous. Weighting by reads would keep it robust.
+
+Mock community (no country, so no fallback): 82 OTUs rechecked; species
+calls: *Bombus pascuorum* untestable -> ambiguous (a named congener
+within the gap, country unknown), *Zodion cinereum* untestable -> robust.
+
+Cost for the 14 samples: 1 h 39 min on 10 cores, including a network
+outage that failed 12 rechecks (rerun). Deep BLAST took 44 job-minutes;
+most of the rest was the one-time GBIF lookups, done by one job at a
+time while later rechecks waited. Open for the 90-barcode run: a waiting
+recheck holds a core, which keeps an 8-thread deep BLAST from starting.
+A deep BLAST ran for only 44 of the 98 minutes between the first and
+the last, and in all 54 idle minutes three or more rechecks held cores.
+The deep lists take 67 MB gzipped (`results/logs/blast_deep/`).
+
+Flags only: no call, confidence tier or taxon summary changed (all 14
+taxon summaries byte-identical). Open: nothing downstream reads the
+labels yet. `confidence_tier.py` passes the `species_check` column
+through without using it, and neither `taxon_summary` nor the final
+table has a per-call class; the per-call counts in this document were
+computed outside the pipeline.
