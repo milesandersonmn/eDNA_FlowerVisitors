@@ -16,26 +16,15 @@
 #                          test, plus a GBIF country fallback
 # rule confidence_tier:    per-OTU high/low flag with reasons
 # rule taxon_summary:      per-sample taxa, pooled over all amplicon bins
-# rule negative_control_noise_floor:  the negative control's own OTUs -> a
-#                          real, measured per-amplicon noise floor (read
-#                          support + observed taxa), instead of guessing
-#                          config["clustering"]["min_cluster_size"].
-# rule decontam:           a real sample's OTUs -> flagged (never silently
-#                          dropped) against that floor, by count and by
-#                          taxon identity. Deliberately does NOT depend on
-#                          gbif_plausibility/samples.tsv country data --
-#                          runs off lca_assign's plain taxonomy output, so
-#                          it isn't blocked by metadata the way GBIF
-#                          checking is.
-# rule taxa_table:         joins decontam + lca_assign + gbif_plausibility +
-#                          samples.tsv into the final table. Scoped to
-#                          AVAILABLE_BARCODES (barcodes with a real
-#                          resources/reads/ file on disk), not the full
-#                          samples.tsv barcode list -- most rows there are
-#                          still placeholders with no actual reads, and
-#                          requiring all 90 barcodes present before ANY
-#                          output could be produced would make this
-#                          impossible to run incrementally.
+# rule decontam:           a sample's taxa -> flagged (never dropped)
+#                          against its own sequencing run: the run's
+#                          negative control and its other samples
+#                          (samples.tsv run_id / sample_type)
+# rule taxa_table:         every field sample's flagged taxa + its
+#                          samples.tsv metadata in one table. Scoped to
+#                          barcodes with a real resources/reads/ file on
+#                          disk (AVAILABLE_BARCODES), so it runs
+#                          incrementally rather than needing all 90.
 #     output: "results/final/taxa_detected.tsv"
 #
 # Reference DB scope: Insecta COI+16S from NCBI, no geographic restriction at
@@ -451,98 +440,96 @@ rule taxon_summary:
         """
 
 
-def _negative_control_barcode():
-    barcode = config["decontam"]["negative_control_barcode"]
-    if not barcode:
-        raise WorkflowError(
-            "config['decontam']['negative_control_barcode'] is not set -- "
-            "decontam needs a real negative-control barcode identified among "
-            "the 90 before it can run. See docs/cluster_polish_diagnostics.md."
-        )
-    return barcode
-
-
-rule negative_control_noise_floor:
-    """Derive one amplicon's noise floor from the negative control's own OTUs.
-
-    Real read-support counts (see workflow/scripts/decontam.py) only became
-    available post-chimera-filtering after fixing the header-loss bug in
-    chimera_filter (docs/cluster_polish_diagnostics.md) -- this couldn't
-    have been built correctly before that fix.
-    """
-    input:
-        clstr=lambda wc: f"results/otus/{_negative_control_barcode()}/{wc.amplicon}.fasta.clstr",
-        consensus_clean=lambda wc: f"results/consensus_clean/{_negative_control_barcode()}/{wc.amplicon}.fasta",
-        taxonomy=lambda wc: f"results/taxonomy/{_negative_control_barcode()}/{wc.amplicon}.tsv",
-        script="workflow/scripts/decontam.py",
-    output:
-        "results/logs/decontam/{amplicon}_noise_floor.json",
-    log:
-        "results/logs/decontam/{amplicon}_noise_floor.log",
-    conda:
-        "../envs/python.yaml"
-    shell:
-        r"""
-        python {input.script} --mode floor \
-            --clstr {input.clstr} \
-            --consensus-clean {input.consensus_clean} \
-            --taxonomy {input.taxonomy} \
-            --amplicon {wildcards.amplicon} \
-            --negative-control-barcode {config[decontam][negative_control_barcode]} \
-            --out {output} \
-            > {log} 2>&1
-        """
-
-
-rule decontam:
-    """Flag one real sample's OTUs against the negative-control noise floor
-    (by read-support count and by taxon identity). Never silently drops --
-    downstream taxa_table decides what to do with flagged rows."""
-    input:
-        clstr="results/otus/{barcode}/{amplicon}.fasta.clstr",
-        consensus_clean="results/consensus_clean/{barcode}/{amplicon}.fasta",
-        taxonomy="results/taxonomy/{barcode}/{amplicon}.tsv",
-        floor="results/logs/decontam/{amplicon}_noise_floor.json",
-        script="workflow/scripts/decontam.py",
-    output:
-        "results/taxonomy_decontam/{barcode}/{amplicon}.tsv",
-    log:
-        "results/logs/decontam/{barcode}_{amplicon}.log",
-    conda:
-        "../envs/python.yaml"
-    shell:
-        r"""
-        python {input.script} --mode filter \
-            --clstr {input.clstr} \
-            --consensus-clean {input.consensus_clean} \
-            --taxonomy {input.taxonomy} \
-            --floor {input.floor} \
-            --out {output} \
-            > {log} 2>&1
-        """
-
-
 import glob as _glob
 
 # Only barcodes with a real reads file, not the full samples.tsv list (which
 # still has placeholder rows with no data behind them -- see samples.tsv's
-# own barcode 71 row vs. 01/02). Lets taxa_table run incrementally as real
-# barcodes come in, instead of requiring all 90 present at once.
+# own barcode 71 row vs. 01/02). Lets decontam and taxa_table run
+# incrementally as real barcodes come in, instead of requiring all 90
+# present at once.
 AVAILABLE_BARCODES = sorted(
     Path(f).name.split(".")[0] for f in _glob.glob("resources/reads/*.fastq.gz")
 )
-TAXA_TABLE_AMPLICONS = AMPLICONS + [f"{p}_incomplete" for p in INCOMPLETE_PRIMERS]
+
+
+def _run_mates(barcode, controls):
+    """Other barcodes with reads from `barcode`'s sequencing run
+    (samples.tsv run_id): the run's negative controls if `controls`, else
+    its samples that are not controls. None for a sample without run_id."""
+    run = samples.loc[barcode, "run_id"]
+    if not run:
+        return []
+    mates = samples[(samples["run_id"] == run) & (samples["barcode"] != barcode)]
+    is_control = mates["sample_type"] == "negative_control"
+    return [b for b in mates[is_control if controls else ~is_control]["barcode"]
+            if b in AVAILABLE_BARCODES]
+
+
+def _crosstalk_sources(barcode):
+    """The run's other samples, needed only where both flags apply: in a
+    run with a negative control, for a sample that is not one."""
+    if (samples.loc[barcode, "sample_type"] == "negative_control"
+            or not _run_mates(barcode, controls=True)):
+        return []
+    return _run_mates(barcode, controls=False)
+
+
+rule decontam:
+    """Flag (never drop) every taxon of one sample against its own
+    sequencing run: fewer than decontam.control_factor times the run's
+    negative control's reads for it (at_control_level), or at most
+    decontam.crosstalk_fraction of its largest count in another sample of
+    the run (possible_crosstalk). The run is samples.tsv's run_id, its
+    controls the barcodes with sample_type negative_control; a run without
+    one gets no_control. See workflow/scripts/decontam.py for barcode 93's
+    evidence behind both flags. A sample's flags change whenever another
+    barcode of its run is added.
+    """
+    input:
+        sample="results/taxonomy/{barcode}/taxon_summary.tsv",
+        controls=lambda wc: expand("results/taxonomy/{b}/taxon_summary.tsv",
+                                   b=_run_mates(wc.barcode, controls=True)),
+        others=lambda wc: expand("results/taxonomy/{b}/taxon_summary.tsv",
+                                 b=_crosstalk_sources(wc.barcode)),
+        script="workflow/scripts/decontam.py",
+    output:
+        "results/taxonomy/{barcode}/taxa_decontam.tsv",
+    params:
+        sample_type=lambda wc: samples.loc[wc.barcode, "sample_type"],
+        control_factor=config["decontam"]["control_factor"],
+        crosstalk_fraction=config["decontam"]["crosstalk_fraction"],
+    log:
+        "results/logs/decontam/{barcode}.log",
+    conda:
+        "../envs/python.yaml"
+    shell:
+        r"""
+        python {input.script} \
+            --sample {input.sample} \
+            --sample-type {params.sample_type} \
+            --controls {input.controls} \
+            --others {input.others} \
+            --lineage-cache results/.taxonomy_cache/taxid2lineage.json \
+            --control-factor {params.control_factor} \
+            --crosstalk-fraction {params.crosstalk_fraction} \
+            --out {output} \
+            > {log} 2>&1
+        """
+
+
+# The final table covers field samples only: not the mock community,
+# negative controls, or samples of unknown type (barcode 16).
+FIELD_BARCODES = [b for b in AVAILABLE_BARCODES if samples.loc[b, "sample_type"] == "field"]
 
 
 rule taxa_table:
-    """Final per-sample taxon table: decontam + lca_assign + gbif_plausibility
-    + samples.tsv, one row per surviving OTU. See workflow/scripts/taxa_table.py.
+    """Final table: one row per taxon per field sample, from rule
+    decontam's per-sample tables plus the sample's metadata. Flags only,
+    nothing dropped. See workflow/scripts/taxa_table.py.
     """
     input:
-        decontam=expand(
-            "results/taxonomy_decontam/{barcode}/{amplicon}.tsv",
-            barcode=AVAILABLE_BARCODES, amplicon=TAXA_TABLE_AMPLICONS,
-        ),
+        decontam=expand("results/taxonomy/{barcode}/taxa_decontam.tsv",
+                        barcode=FIELD_BARCODES),
         samples=config["samples"],
         script="workflow/scripts/taxa_table.py",
     output:

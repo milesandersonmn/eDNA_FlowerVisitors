@@ -221,15 +221,21 @@ taxonomy:
   # unauthenticated 3 req/sec cap).
   ncbi_workers: 4
 
-# --- decontamination ---
-# Noise floor is DERIVED (rule negative_control_noise_floor), not guessed --
-# see docs/cluster_polish_diagnostics.md's chimera_filter header-loss fix for
-# why real read-support counts weren't even available for this until now.
-# null until a real negative-control barcode is identified among the 90 --
-# rule negative_control_noise_floor and rule decontam both fail loudly
-# (clear error, not a silent skip) if run while this is unset.
+# --- decontamination (rule decontam, workflow/scripts/decontam.py) ---
+# Flags only, per taxon per sample, against the sample's own sequencing run:
+# its negative control(s) and its other samples (config/samples.tsv run_id
+# and sample_type). Runs without a negative control get no_control.
+# Barcode 93 is the control of the field run (71/53/79/86).
 decontam:
-  negative_control_barcode: null
+  # at_control_level: the sample holds fewer than this many times the
+  # control's reads for the taxon (for a species, also the control's reads
+  # named only to its genus). PROVISIONAL: a round number, not fitted.
+  control_factor: 10
+  # possible_crosstalk: the sample holds at most this fraction of the taxon's
+  # largest count in another sample of the run. PROVISIONAL: barcode 93
+  # received 0.002% of barcode 79's 540k Stictopleurus reads and the field
+  # samples 0.004-0.02% of the run's largest signals; 0.1% leaves a margin.
+  crosstalk_fraction: 0.001
 
 # --- confidence tiering for UNREPLICATED samples (no negative control yet) ---
 # Flags, never filters -- see workflow/scripts/confidence_tier.py's docstring.

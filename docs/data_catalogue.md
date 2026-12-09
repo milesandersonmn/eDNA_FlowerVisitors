@@ -15,6 +15,19 @@ Basecalling provenance (also mirrored in config.yaml):
 - kit: SQK-NBD114-96
 - "passed" quality filter applied by LMU: TODO
 
+## Negative control: barcode 93 (2026-12-08)
+
+`resources/barcode_93/barcode93.fastq.gz` (md5
+`38564bc5fcd138508b1a1f9a553a3949`), the negative control of run
+`20250910_DNA_Schaefer_Annalena_69plex`, identified by the user and
+received 2026-12-08. 113,691 reads, 27.7 Mb, mean length 243 bp (97% at
+150-399 bp). Every read carries run ID
+`9da85260-6171-44d9-9bf9-dd393627d51e`, flow cell PBG34089,
+`barcode=barcode93` and `dna_r10.4.1_e8.2_400bps_fast@v5.0.0`: the same
+run and basecall model as field barcodes 71, 53, 79 and 86, so it
+controls those four only, not the mock community or barcode 16 (other
+runs).
+
 ## Reference DB build (2026-09-07)
 
 Source: NCBI `nuccore` via E-utilities (see `resources/build_reference_db.py`).

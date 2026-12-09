@@ -451,10 +451,12 @@ are 0.004-0.02% of the source count, those of the four smaller dominant
 species 0.8-11%, so if all of them are cross-talk, the smaller ones must
 have their sources among the run's 65 other barcodes. The negative
 control (or the run's other barcodes, to find the sources) is needed to
-tell. The 5-read floor does not separate them: *S. punctatonervosus*
-reaches 20-44 reads, and 10 of the 19 robust barcode_71 calls are in
-this shared set (53: 11 of 14; 79: 10 of 15; 86: 11 of 17; before the
-deeper hit lists 8 of 15, 5 of 7, 6 of 9, 6 of 11).
+tell. Barcode 93, the run's negative control, answers part of this
+(section "Negative control" at the end). The 5-read floor does not
+separate them: *S. punctatonervosus* reaches 20-44 reads, and 10 of the
+19 robust barcode_71 calls are in this shared set (53: 11 of 14; 79: 10
+of 15; 86: 11 of 17; before the deeper hit lists 8 of 15, 5 of 7, 6 of
+9, 6 of 11).
 
 **Single-primer rebuild effect** (fixed `demux_incomplete.py`, 11
 single-primer bins instead of 4; old outputs in
@@ -690,3 +692,88 @@ labels yet. `confidence_tier.py` passes the `species_check` column
 through without using it, and neither `taxon_summary` nor the final
 table has a per-call class; the per-call counts in this document were
 computed outside the pipeline.
+
+## Negative control (barcode 93) and decontamination (2026-12-08)
+
+Barcode 93 is the negative control of the field run (identified by the
+user, 2026-12-08). Every one of its 113,691 reads carries the field run's
+ID (`docs/data_catalogue.md`), so it controls barcodes 71, 53, 79 and 86
+only. The thesis reports this control as holding only *Lasioglossum
+calceatum* and *Thrips tabaci*, at 10-20 reads per cluster. Run through
+the whole pipeline (5 minutes):
+
+- 89,551 reads (79%) are HymCOI/LepR1 primer dimers. They bin as that
+  primer pair, but 88,985 are under 100 bp after primer trimming (the
+  amplicon is 540-640 bp). The clusters the single-primer recovery makes
+  of them (`LepR1_incomplete`, `HymCOIF_incomplete`, ~110-150 bp) read as
+  the reverse complement of HymCOIF joined directly to LepR1, flanked by
+  remnants of the native-barcode adapter (`CAGCACCT...`/`...AGGTGCTG`).
+  21,755 reads (19%) carry no primer.
+- 5,708 reads end in clusters; 289 of them (0.25% of all reads) have an
+  insect hit. They form 216 clusters, 202 of them single unpolished
+  reads, so most are named only to family (164) or order.
+- As in the thesis: 11 halictid reads (single reads at 86-96% identity,
+  mostly from the bee-specific HymCOI primers) and *T. tabaci* (8 reads,
+  plus 7 named only *Thrips*).
+- The insect reads are the run's own signals, a few reads each. Barcode
+  79's *Stictopleurus punctatonervosus* (539,979 reads) put 10 reads into
+  the control (0.002%) and 20-44 into each other field sample
+  (0.004-0.008%). The control also holds reads named to the other
+  samples' dominant families: Nitidulidae 7 (barcode 53 holds 1.48M
+  nitidulid reads), Syrphidae 9, Cecidomyiidae 27, Rhopalidae 4 and
+  Thripidae 41.
+- Of the 19 species with >= 5 polished reads in all four field samples
+  (the 17 named calls of the field-barcodes section plus *T. tabaci* and
+  Cecidomyiidae sp. BIOUG32051-C01), 7 are named in the control at species or genus level (*S.
+  punctatonervosus* 10, *T. tabaci* 8 + 7, *Orius niger* 4 + 3 *Orius*,
+  *Tephritis* 8, *Acanthiophilus* 3, *Pontoturania* 3, *Crambus* 2).
+  Where they are not the dominant species, the field samples hold 1-18
+  times the control's count, most under 10. For the other 12 the
+  control's reads stop at family, so it cannot speak to them. (Matched on
+  species names alone, 16 of the 19 looked absent from the control. That
+  was wrong: the control's single reads rarely reach species identity.)
+
+**Decontamination, rule `decontam` (flags only).** The design written
+before any control existed (never run) is replaced. It would have applied
+one control to every barcode, including the mock and barcode 16 of other
+runs; used the control's largest cluster in each primer bin as a read
+floor; and flagged every taxon seen in the control in every sample,
+whatever the counts, so a few leaked copies in the control would have
+flagged barcode_86's 176,967 *Eristalis tenax* reads. Now
+`config/samples.tsv` records each sample's `run_id` (from the read
+headers: field run `9da85260...`, mock run `355a2151...`, barcode 16
+`29dee564...`) and `sample_type` (field, mock, negative_control,
+unknown), and a sample is compared only with its own run. Per taxon,
+pooled per sample as in `taxon_summary`:
+
+- `at_control_level`: fewer than `decontam.control_factor` (10) times the
+  control's reads for the taxon: rows naming it or anything below it,
+  and for a species also the control's reads named only to its genus.
+  Family-level control reads are not attributed to a species or genus.
+- `possible_crosstalk`: at most `decontam.crosstalk_fraction` (0.1%) of
+  the taxon's largest count in another sample of the run (its own reads
+  and those below it). Genus-only reads do not count here: barcode_53's
+  780k reads named only *Meligethes*, mostly *M. planiusculus*, flagged
+  *M. nigrescens* in the other samples in a first version.
+- Runs without a control (mock, barcode 16) get `no_control` and neither
+  flag: the cross-talk fraction was set from this run's control. A control
+  itself gets `negative_control`. Both thresholds are provisional.
+
+Result, `results/final/taxa_detected.tsv` (now one row per taxon per
+field sample with the sample's metadata, 856 rows; the mock, the control
+and barcode 16 are left out): flagged taxa 47 / 44 / 39 / 38 in barcodes
+71 / 53 / 79 / 86, together 1,789 / 1,048 / 902 / 1,192 reads (0.04-0.14%
+of each sample). Of the 19 shared species, 11 are flagged where they are
+small: copies of species that dominate another sample as
+`possible_crosstalk` (*E. distinctaria*, *M. planiusculus*, *Rhagonycha
+fulva*, Cecidomyiidae sp. BIOUG32051-C01, *T. tabaci* in 71, *S.
+punctatonervosus* also at control level), and *O. niger*, *Tephritis
+neesii*, *P. posterana*, *A. helianthi* and *Crambus nemorella* (71) as
+`at_control_level`. 8 pass in all four: *Malvapion malvae*, *Meligethes
+nigrescens*, *Hypera viciae*, *Ozirhincus anthemidis*, *Eusphalerum
+pallens*, *Teucriogethes obscurus*, *Nemophora cupriacella* and *Empis
+prodromus*, at 5-47 reads each outside *T. obscurus*'s 475 in 71. For
+these the control shows nothing at species or genus level and none of
+the four samples is a large source, so this control cannot say whether
+they are real, cross-talk from barcodes outside our four, or
+contamination before PCR.

@@ -16,10 +16,10 @@ never a silent drop:
   through unpolished as a raw read -- an unpolished OTU's identity, and so
   its identity-capped rank, mostly reflects basecall error
 
-This is NOT a substitute for a negative-control-derived noise floor
-(decontam.py's job once config.decontam.negative_control_barcode is set).
-It is what's available for an unreplicated field sample in the meantime,
-and it has a real, demonstrated limit, not just a theoretical one: on the
+This is NOT a substitute for decontamination against the run's negative
+control (rule decontam, which flags per taxon per sample). It is a per-OTU
+signal for an unreplicated field sample, and it has a real, demonstrated
+limit, not just a theoretical one: on the
 mock community, two confirmed real detections (Cetonia aurata, Megachile
 pilidens) sat at exactly 1 read -- statistically identical, on every
 signal checked (abundance, identity, LCA-margin hit count, cross-bin
