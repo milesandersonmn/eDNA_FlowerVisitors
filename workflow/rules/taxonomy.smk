@@ -465,13 +465,22 @@ rule taxon_summary:
 
 import glob as _glob
 
-# Only barcodes with a real reads file, not the full samples.tsv list (which
-# still has placeholder rows with no data behind them -- see samples.tsv's
-# own barcode 71 row vs. 01/02). Lets decontam and taxa_table run
-# incrementally as real barcodes come in, instead of requiring all 90
-# present at once.
+# Barcodes to analyse: those with a real reads file, not the full samples.tsv
+# list (it holds every barcode of a run, most without reads here yet), so
+# decontam and taxa_table run incrementally as reads come in -- minus the
+# rows samples.tsv marks skip=yes (barcodes 31-50, the RestPoll samples: not
+# to be analysed, decided 2026-12-11). A skipped barcode is ignored even
+# with its reads linked, and so is no crosstalk source for its run mates
+# in rule decontam. Any other skip value stops the run, so a typo cannot
+# quietly un-skip a sample.
+_skip = samples["skip"] if "skip" in samples.columns else pd.Series(dtype=str)
+if set(_skip) - {"", "yes"}:
+    raise ValueError(f"config/samples.tsv skip: use 'yes' or leave empty, not "
+                     f"{sorted(set(_skip) - {'', 'yes'})}")
+SKIPPED_BARCODES = set(samples.loc[_skip == "yes", "barcode"]) if len(_skip) else set()
 AVAILABLE_BARCODES = sorted(
-    Path(f).name.split(".")[0] for f in _glob.glob("resources/reads/*.fastq.gz")
+    b for b in (Path(f).name.split(".")[0] for f in _glob.glob("resources/reads/*.fastq.gz"))
+    if b not in SKIPPED_BARCODES
 )
 
 

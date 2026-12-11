@@ -68,6 +68,11 @@ barcodes 25-93 come from it, cross-checked against the thesis (Becker
 - **Corrected:** "Echinum vulgare" to *Echium vulgare* (AB47-49). Sheet
   error not carried over: *Centaurea cyanus* is filed under Fabaceae (it
   is Asteraceae; no family column in samples.tsv).
+- **Skipped:** barcodes 31-50 (RestPoll, AB27-AB46) are not to be analysed
+  (decided 2026-12-11). They stay in `samples.tsv` with `skip=yes`; the
+  pipeline ignores them even with their reads linked, so they are also no
+  crosstalk source for the run's other samples in rule `decontam`. That
+  leaves 48 field samples plus the control to analyse.
 
 ## Reference DB build (2026-09-07)
 
