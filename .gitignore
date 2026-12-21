@@ -1,6 +1,8 @@
 # --- data & intermediates never live in git ---
 resources/reads/
 resources/reference_db/
+resources/reference_db_release/
+resources/reference_db_download/
 results/**
 !results/final/**
 !results/**/.gitkeep

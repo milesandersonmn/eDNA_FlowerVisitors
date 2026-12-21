@@ -29,6 +29,9 @@ into the archive.
 conda env create -f environment.yml
 conda activate edna-reanalysis
 
+# get the reference database (once; 0.5 GB from this repo's GitHub release)
+resources/fetch_reference_db.sh
+
 # build the per-rule environments, then dry-run to check the job list
 snakemake --use-conda --conda-create-envs-only --cores 1
 snakemake --use-conda -n
@@ -40,11 +43,14 @@ snakemake --use-conda --cores 28 --keep-going --rerun-incomplete
 Inputs the repo does not hold (see `docs/data_catalogue.md`): one reads file
 per barcode as `resources/reads/{barcode}.fastq.gz`, named as in
 `config/samples.tsv`, and the BLAST reference database in
-`resources/reference_db/`. Copy the database from the existing build
-(NCBI only, 2026-09-07; md5 in `docs/data_catalogue.md`) rather than
-running `resources/build_reference_db.sh` again: a new build fetches a
-newer NCBI snapshot than the one the pipeline was validated against, and
-all samples must be searched against the same references.
+`resources/reference_db/`. `resources/fetch_reference_db.sh` downloads the
+database the pipeline was validated with (NCBI only, built 2026-09-07)
+from this repository's GitHub release (config `reference_db_release`) and
+checks every file against `resources/reference_db.sha256`; a copy made by
+hand can be checked the same way (`cd resources/reference_db && sha256sum
+-c ../reference_db.sha256`). Don't run `resources/build_reference_db.sh`
+again: a new build fetches a newer NCBI snapshot, and all samples must be
+searched against the same references.
 Only barcodes with a reads file are analysed, minus those marked `skip=yes`.
 Snakemake 7 builds the per-rule environments with mamba; without it, add
 `--conda-frontend conda`.

@@ -7,7 +7,7 @@ Raw data is archived on LRZ, not in this repo. Record here:
 | raw pod5/fast5 | TODO | TODO | does it still exist? |
 | demultiplexed fastq (LMU) | TODO | TODO | basecaller model/version? |
 | conventional taxon lists | TODO | TODO | per site |
-| reference DB build | workstation `resources/reference_db/` | `64996e772c800114da54a62fced8e37e` (`coi_16s.fasta`) | NCBI only, built 2026-09-07, 3,034,268 records; no BOLD (see "Reference DB build") |
+| reference DB build | GitHub release `reference-db-2026-09-07` (`coi_16s.tar.gz`); workstation `resources/reference_db/` | `64996e772c800114da54a62fced8e37e` (`coi_16s.fasta`); sha256 of every file in `resources/reference_db.sha256` | NCBI only, built 2026-09-07, 3,034,268 records; no BOLD (see "Reference DB build") |
 
 Basecalling provenance (also mirrored in config.yaml):
 - model / version: TODO
@@ -93,10 +93,14 @@ limitation, revisit if it causes LCA misassignment.
 | 16S | `"Insecta"[Organism] AND (16S[Gene] OR "16S ribosomal RNA"[Title]) AND 100:600[SLEN]` | 49214 |
 
 The BLAST database built from them (`coi_16s`) holds 3,034,268 records;
-md5 of `coi_16s.fasta`: `64996e772c800114da54a62fced8e37e`. This build is
-the reference for the whole production run: copy it, don't rebuild it (a
-new build fetches a newer NCBI snapshot than the one the pipeline was
-validated against).
+md5 of `coi_16s.fasta`: `64996e772c800114da54a62fced8e37e`, sha256 of
+every file in `resources/reference_db.sha256`. This build is the reference
+for the whole production run: don't rebuild it (a new build fetches a
+newer NCBI snapshot than the one the pipeline was validated against). It
+is published as `coi_16s.tar.gz` (512 MB, made by
+`resources/package_reference_db.sh`) in the GitHub release
+`reference-db-2026-09-07`; `resources/fetch_reference_db.sh` downloads it
+and checks every file.
 
 BOLD was considered as an addition and not added (decided 2026-12-21).
 Its public data hold roughly 12 million insect records against the 3.0

@@ -4,6 +4,10 @@
 samples: config/samples.tsv
 primers: config/primers.fasta
 reference_db: resources/reference_db/coi_16s   # blastn -db basename (no extension -- makeblastdb's -out value), built by a tracked script
+# GitHub release of this repository that holds that database, so every
+# machine searches the same build: resources/fetch_reference_db.sh downloads
+# it, resources/package_reference_db.sh makes it. Not read by the pipeline.
+reference_db_release: reference-db-2026-09-07
 
 # --- clustering (per amplicon) ---
 # Cluster raw reads at MODERATE identity, polish, then re-cluster consensuses
