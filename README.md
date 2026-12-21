@@ -25,16 +25,31 @@ into the archive.
 ## Running
 
 ```bash
-# create the top-level environment
+# create the top-level environment (Snakemake 7.32, not 8)
 conda env create -f environment.yml
 conda activate edna-reanalysis
 
-# dry-run to check the DAG
+# build the per-rule environments, then dry-run to check the job list
+snakemake --use-conda --conda-create-envs-only --cores 1
 snakemake --use-conda -n
 
-# run (cluster: add a --profile pointing at your SLURM config)
-snakemake --use-conda --cores 8
+# run; re-run the same command to resume after an interruption
+snakemake --use-conda --cores 28 --keep-going --rerun-incomplete
 ```
 
-The pipeline fans out per barcode × amplicon, so on a cluster the wall-clock
-is roughly one barcode's runtime rather than ninety.
+Inputs the repo does not hold (see `docs/data_catalogue.md`): one reads file
+per barcode as `resources/reads/{barcode}.fastq.gz`, named as in
+`config/samples.tsv`, and the BLAST reference database in
+`resources/reference_db/`. Copy the database from the existing build
+(NCBI only, 2026-09-07; md5 in `docs/data_catalogue.md`) rather than
+running `resources/build_reference_db.sh` again: a new build fetches a
+newer NCBI snapshot than the one the pipeline was validated against, and
+all samples must be searched against the same references.
+Only barcodes with a reads file are analysed, minus those marked `skip=yes`.
+Snakemake 7 builds the per-rule environments with mamba; without it, add
+`--conda-frontend conda`.
+
+There is no cluster: jobs run in parallel on one machine. One field barcode
+takes about 250 CPU-hours, two thirds of it in cd-hit clustering
+(`-g 1`, see `docs/cluster_polish_diagnostics.md`), so the main run's 49
+barcodes take roughly 2.5 weeks on 32 cores.

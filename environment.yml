@@ -3,6 +3,11 @@ channels:
   - conda-forge
   - bioconda
 dependencies:
-  - snakemake-minimal >=8
-  - cutadapt =4.8
+  # The environment the pipeline was developed and validated with.
+  # Snakemake 8 changed the workflow internals that taxonomy.smk uses to cap
+  # concurrent NCBI/GBIF lookups (workflow.global_resources): stay on 7.32.
+  - python =3.10
+  - snakemake-minimal =7.32.4
+  - pandas =2.3   # the Snakefile reads config/samples.tsv with pandas
+  - pulp =2.7     # Snakemake 7.32's job scheduler fails with pulp >= 2.8
   # per-rule tools are pinned in workflow/envs/*.yaml, not here
