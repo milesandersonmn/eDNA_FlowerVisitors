@@ -7,7 +7,7 @@ Raw data is archived on LRZ, not in this repo. Record here:
 | raw pod5/fast5 | TODO | TODO | does it still exist? |
 | demultiplexed fastq (LMU) | TODO | TODO | basecaller model/version? |
 | conventional taxon lists | TODO | TODO | per site |
-| reference DB build | TODO | TODO | NCBI/BOLD version + date |
+| reference DB build | workstation `resources/reference_db/` | `64996e772c800114da54a62fced8e37e` (`coi_16s.fasta`) | NCBI only, built 2026-09-07, 3,034,268 records; no BOLD (see "Reference DB build") |
 
 Basecalling provenance (also mirrored in config.yaml):
 - model / version: TODO
@@ -91,3 +91,19 @@ limitation, revisit if it causes LCA misassignment.
 |---|---|---|
 | COI | `"Insecta"[Organism] AND (COI[Gene] OR CO1[Gene] OR "cytochrome oxidase subunit 1"[Title] OR "cytochrome c oxidase subunit I"[Title]) AND 200:1000[SLEN]` | 2985063 |
 | 16S | `"Insecta"[Organism] AND (16S[Gene] OR "16S ribosomal RNA"[Title]) AND 100:600[SLEN]` | 49214 |
+
+The BLAST database built from them (`coi_16s`) holds 3,034,268 records;
+md5 of `coi_16s.fasta`: `64996e772c800114da54a62fced8e37e`. This build is
+the reference for the whole production run: copy it, don't rebuild it (a
+new build fetches a newer NCBI snapshot than the one the pipeline was
+validated against).
+
+BOLD was considered as an addition and not added (decided 2026-12-21).
+Its public data hold roughly 12 million insect records against the 3.0
+million here, and BLAST time grows with database size, so BLAST (about a
+quarter of the run's compute) could have become several times slower.
+The gain was uncertain: 1,438,327 of the records here (47%) are already
+specimens of BOLD's home institute (CBG, Guelph; voucher codes BIOUG...)
+submitted to GenBank. Code to add BOLD (`resources/build_bold_db.sh` and
+a lineage table for `lca.py`) is on the branch `bold-reference`, tested
+on a synthetic data package only.
