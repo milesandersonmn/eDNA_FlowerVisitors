@@ -44,7 +44,7 @@ barcodes 25-93 come from it, cross-checked against the thesis (Becker
   sent for sequencing. AB82 has no barcode (brown extract, no PCR bands,
   excluded from sequencing; thesis Figure 11). The run ID of barcodes
   other than 71/53/79/86/93 rests on that count; check it against the
-  read headers when their reads arrive.
+  read headers when their reads arrive (`resources/check_reads.py`).
 - **Sites** as the thesis names them (sections 2.1, 3.3); the sheet's
   location and collector columns agree for every row: Southern Madagascar
   AB21-26 (barcodes 25-30), RestPoll (four agroforestry sites, northern
@@ -68,11 +68,15 @@ barcodes 25-93 come from it, cross-checked against the thesis (Becker
 - **Corrected:** "Echinum vulgare" to *Echium vulgare* (AB47-49). Sheet
   error not carried over: *Centaurea cyanus* is filed under Fabaceae (it
   is Asteraceae; no family column in samples.tsv).
-- **Skipped:** barcodes 31-50 (RestPoll, AB27-AB46) are not to be analysed
-  (decided 2026-12-11). They stay in `samples.tsv` with `skip=yes`; the
-  pipeline ignores them even with their reads linked, so they are also no
-  crosstalk source for the run's other samples in rule `decontam`. That
-  leaves 48 field samples plus the control to analyse.
+- **Other study:** barcodes 31-50 (RestPoll, AB27-AB46) are not analysed
+  (decided 2026-12-11), but they were sequenced on the same flow cell, and
+  barcode crosstalk runs between every sample of a run. Since 2026-12-21
+  they are processed as crosstalk sources only: their `sample_type` is
+  `other_study` (it was `skip=yes`, which also kept them out of rule
+  `decontam`), so `decontam` counts them among each sample's run mates,
+  while the final table, which takes field samples only, leaves them out.
+  69 barcodes are processed; the results cover the 48 field samples,
+  checked against control 93.
 
 ## Reference DB build (2026-09-07)
 

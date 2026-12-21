@@ -61,5 +61,6 @@ Snakemake 7 builds the per-rule environments with mamba; without it, add
 
 There is no cluster: jobs run in parallel on one machine. One field barcode
 takes about 250 CPU-hours, two thirds of it in cd-hit clustering
-(`-g 1`, see `docs/cluster_polish_diagnostics.md`), so the main run's 49
-barcodes take roughly 2.5 weeks on 32 cores.
+(`-g 1`, see `docs/cluster_polish_diagnostics.md`), so the main run's 69
+barcodes (48 field samples, the control, and 20 samples of another study
+processed only as crosstalk sources) take roughly 3.5 weeks on 32 cores.

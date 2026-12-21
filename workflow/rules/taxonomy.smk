@@ -468,10 +468,12 @@ import glob as _glob
 # Barcodes to analyse: those with a real reads file, not the full samples.tsv
 # list (it holds every barcode of a run, most without reads here yet), so
 # decontam and taxa_table run incrementally as reads come in -- minus the
-# rows samples.tsv marks skip=yes (barcodes 31-50, the RestPoll samples: not
-# to be analysed, decided 2026-12-11). A skipped barcode is ignored even
-# with its reads linked, and so is no crosstalk source for its run mates
-# in rule decontam. Any other skip value stops the run, so a typo cannot
+# rows samples.tsv marks skip=yes. A skipped barcode is ignored even with
+# its reads linked, and so is no crosstalk source for its run mates in rule
+# decontam either: to keep a sample out of the results but count it as a
+# crosstalk source, give it a sample_type other than field instead (as
+# barcodes 31-50, another study's samples: other_study). Any other skip
+# value stops the run, so a typo cannot
 # quietly un-skip a sample.
 _skip = samples["skip"] if "skip" in samples.columns else pd.Series(dtype=str)
 if set(_skip) - {"", "yes"}:
