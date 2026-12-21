@@ -32,6 +32,10 @@ conda activate edna-reanalysis
 # get the reference database (once; 0.5 GB from this repo's GitHub release)
 resources/fetch_reference_db.sh
 
+# once the reads are linked (below): check each file's run ID and barcode
+# against config/samples.tsv
+python3 resources/check_reads.py
+
 # build the per-rule environments, then dry-run to check the job list
 snakemake --use-conda --conda-create-envs-only --cores 1
 snakemake --use-conda -n
