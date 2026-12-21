@@ -139,9 +139,11 @@ amplicons:
 # clustering.min_cluster_size (the Phase-3 real-vs-noise floor) -- a 2-read
 # cluster has essentially no multi-read voting power for racon/medaka to use
 # anyway, so polishing it is wasted work, not wasted signal.
-# use_gpu: keep false for dev (this workstation has a GPU but it isn't to be
-# used for this project); set true on BLACKBOX once this workflow is
-# validated CPU-only -- BLACKBOX has a GPU worth using for medaka there.
+# use_gpu: false on every machine for now (the dev workstation's GPU isn't
+# to be used for this project). The GPU path has never been run, and
+# nothing yet limits how many medaka jobs share one GPU: before using
+# BLACKBOX's, add such a limit and check on one barcode that the OTUs match
+# the CPU run's. medaka is only ~7% of the compute.
 # medaka_model is now resolved PER BARCODE from its own read headers (see
 # basecalling.medaka_model_by_basecall_model below) -- confirmed necessary
 # on real data: barcode16 (a suspected mock community) was basecalled with
