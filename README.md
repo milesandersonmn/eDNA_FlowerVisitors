@@ -37,11 +37,11 @@ resources/fetch_reference_db.sh
 python3 resources/check_reads.py
 
 # build the per-rule environments, then dry-run to check the job list
-snakemake --use-conda --conda-create-envs-only --cores 1
-snakemake --use-conda -n
+snakemake --use-conda --conda-frontend conda --conda-create-envs-only --cores 1
+snakemake --use-conda --conda-frontend conda -n
 
 # run; re-run the same command to resume after an interruption
-snakemake --use-conda --cores 28 --keep-going --rerun-incomplete
+snakemake --use-conda --conda-frontend conda --cores 28 --keep-going --rerun-incomplete
 ```
 
 Inputs the repo does not hold (see `docs/data_catalogue.md`): one reads file
@@ -56,8 +56,10 @@ hand can be checked the same way (`cd resources/reference_db && sha256sum
 again: a new build fetches a newer NCBI snapshot, and all samples must be
 searched against the same references.
 Only barcodes with a reads file are analysed, minus those marked `skip=yes`.
-Snakemake 7 builds the per-rule environments with mamba; without it, add
-`--conda-frontend conda`.
+`--conda-frontend conda` is needed wherever mamba 2 is installed:
+Snakemake 7.32 can't create its environments with it ("Non-conda folder
+exists at prefix"). The production run on BLACKBOX, step by step with its
+checks, is in `docs/production_run.md`.
 
 There is no cluster: jobs run in parallel on one machine. One field barcode
 takes about 250 CPU-hours, two thirds of it in cd-hit clustering
