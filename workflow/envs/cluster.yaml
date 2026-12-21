@@ -6,4 +6,4 @@ dependencies:
   - medaka =1.11.3
   - setuptools <81  # medaka 1.11.3 imports pkg_resources directly; newer
                     # setuptools dropped the bundled shim and breaks it
-  - vsearch
+  - vsearch =2.29.1  # chimera removal; the version the validated results were made with
